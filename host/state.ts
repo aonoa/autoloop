@@ -150,6 +150,12 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
     "SELECT id, source, type, subject, summary, dispatch_state, dispatch_project, received_at FROM events WHERE dispatch_state IN ('queued', 'running', 'creating') ORDER BY +id DESC LIMIT 20",
   );
   const openCards = all<Row>("SELECT * FROM cards WHERE state = 'open' ORDER BY id DESC");
+  const lastDeliveries = new Map(
+    all<Row>(
+      "SELECT channel, card_id, tries, error, given_up FROM deliveries " +
+        "WHERE (channel, card_id) IN (SELECT channel, MAX(card_id) FROM deliveries GROUP BY channel)",
+    ).map((row) => [row.channel as string, row]),
+  );
   const recentCards = all<Row>("SELECT * FROM cards WHERE state <> 'open' ORDER BY id DESC LIMIT 20");
   const timers = before
     ? []
@@ -229,7 +235,19 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
       const totals = tally(counts.filter((row) => row.agent === id));
       return { id, name, use, worker, ...(program && { program }), ...presence(`worker:${worker}`), totals };
     }),
-    channels: Object.entries(rules.channels).map(([id, { name }]) => ({ id, name, ...presence(`channel:${id}`) })),
+    channels: Object.entries(rules.channels).map(([id, { name }]) => {
+      // Coming back says the channel's program runs, not that a card got through: the last one it was given says that.
+      const last = lastDeliveries.get(id);
+      const lastFailure = last?.error
+        ? {
+            card: last.card_id as number,
+            tries: last.tries as number,
+            error: last.error as string,
+            givenUp: !!last.given_up,
+          }
+        : undefined;
+      return { id, name, ...presence(`channel:${id}`), ...(lastFailure && { lastFailure }) };
+    }),
     runs: visible.map((run) => ({
       id: run.id as number,
       rule: run.rule,
