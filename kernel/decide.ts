@@ -1209,6 +1209,23 @@ function opening(about: string) {
   return chars.length > 60 ? `${chars.slice(0, 60).join("")}…` : chars.join("");
 }
 
+/**
+ * What a card about a failing run shows of its error: an agent's error can run to 500 characters over several lines, which a
+ * phone can't make sense of. Agents hand back the end of what they printed, the reason last, so the last line, and the end
+ * of it when it's long; the whole of it stays on the run, for `why`.
+ */
+function briefError(error: string, run: number) {
+  const line =
+    error
+      .split("\n")
+      .findLast((part) => part.trim())
+      ?.trim() ?? error;
+  const characters = [...line];
+  if (characters.length <= 120 && line === error) return error;
+  const cut = characters.length > 120 ? `…${characters.slice(-120).join("")}` : line;
+  return `${cut}（完整原因：agent-autoloop why ${run}）`;
+}
+
 /** A run that didn't get through waits to try again, and takes along whatever came in for the same thing meanwhile. */
 function retryLater(draft: Draft, run: Row, result: Result) {
   const { id } = run;
@@ -1234,7 +1251,7 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   if (attempts >= MAX_ATTEMPTS) {
     // Runs queued for this thread stay apart: they came in since, and get their own count and their own go.
     const summary = `连续 ${MAX_ATTEMPTS} 次没跑成，不再自动重试`;
-    const words = `连续 ${MAX_ATTEMPTS} 次自动处理没跑完（卡在：${error}），不再自动重试。解决后重新触发这件事，它会从头开始。`;
+    const words = `连续 ${MAX_ATTEMPTS} 次自动处理没跑完（卡在：${briefError(error, id)}），不再自动重试。解决后重新触发这件事，它会从头开始。`;
     // The more specific terminal reason comes first: stopping then settles the same assessment and must not add another.
     if (run.kind === "assess") markAssessmentUnavailable(draft, run, "assessment_failed");
     put(draft, "runs", id, failure);
@@ -1266,8 +1283,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     const time = new Intl.DateTimeFormat("zh-CN", clock).format(notBefore);
     const words =
       attempts === 1
-        ? `这一轮没跑完（卡在：${error}），${time} 会自动再试。`
-        : `连续 ${attempts} 次自动处理没跑完（卡在：${error}），${time} 会自动再试。`;
+        ? `这一轮没跑完（卡在：${briefError(error, id)}），${time} 会自动再试。`
+        : `连续 ${attempts} 次自动处理没跑完（卡在：${briefError(error, id)}），${time} 会自动再试。`;
     notify(draft, `run:${id}:failing`, run.rule, words, noticeTarget(draft, run));
   }
   if (!run.kind) assignQueued(draft, draft.view.get("runs", id)!);
