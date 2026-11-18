@@ -158,6 +158,42 @@ test("feishu: a lark-cli that can't be started is said, not left to take the hub
   assert.match(lines[0] ?? "", /ENOENT/);
 });
 
+test("feishu: a listener Feishu refuses for another connection is explained and tried again slowly", async () => {
+  const calls = join(dir, "lark-refused.log");
+  const lark = join(dir, "lark-cli-refused");
+  writeFileSync(
+    lark,
+    `#!/bin/sh
+case "$*" in
+  *"event consume"*)
+    echo consume >> "${calls}"
+    echo "Error: failed_precondition: another event bus is already connected to this app (1 remote event connection(s) detected via API)" >&2
+    exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const stop = new AbortController();
+  const lines: string[] = [];
+  const hub = {
+    nextCard: () => new Promise((resolve) => stop.signal.addEventListener("abort", () => resolve({ card: null }))),
+  };
+  setTimeout(() => stop.abort(), 1_500);
+  const started = Date.now();
+  await feishu({
+    hub: hub as any,
+    options: { user: "ou_me", lark },
+    log: (line) => lines.push(line),
+    signal: stop.signal,
+  });
+  assert.ok(Date.now() - started < 4_000, "stopping doesn't wait out the pause before the next try");
+  assert.equal(readFileSync(calls, "utf8"), "consume\n");
+  const said = lines.join("\n");
+  assert.match(said, /卡片点击收不到/);
+  assert.match(said, /1 分钟后再试/);
+  assert.doesNotMatch(said, /10 seconds/);
+});
+
 test("feishu: a first card works without lark-cli's stdin content convention", async () => {
   const lark = join(dir, "lark-cli-no-stdin-content");
   writeFileSync(
