@@ -65,8 +65,8 @@ export type Job = {
       by: string | null;
       at: string;
     }[];
-    timers: { key: string; about: string; at: string }[];
-    waiting: { key: string; about: string; at: string }[];
+    timers: { key: string; about: string; at: string; events: string[] }[];
+    waiting: { key: string; about: string; at: string; events: string[] }[];
     open: { card: number; title: string; text: string; at: string }[];
     decided: { card: number; title: string; choice: string | null; at: string }[];
     /** What a dispatcher may choose from: the hub's facts, never remembered by the model. Only for `dispatch` rounds. */
