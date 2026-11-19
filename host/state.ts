@@ -29,7 +29,7 @@ const VIEWS = {
   project_creations:
     "id event_id dispatch_run source event_type actor project description cwd agent worker subjects confidence state reason created_at applied_at error",
   mandates: "event_id rule strength reason scope rules_version granted_at",
-  timers: "id rule lane key source agent session about at event_id reply created_at",
+  timers: "id rule lane key source agent session about at event_id reply events created_at",
   schedules: "rule cron next_at skipped_at",
   seen: "kind name seen_at",
   keys: "kind name hash created_at",

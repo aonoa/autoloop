@@ -1731,6 +1731,9 @@ function tick(draft: Draft) {
     };
     const eventId = recordEvent(draft, timer.source, event, rule ? [rule.name] : []);
     put(draft, "timers", timer.id, { event_id: eventId });
+    // The row these were written on is removed once the round this wakes ends, and an answer can wake a round after that:
+    // they travel with the event itself, which every later reader already has (#338).
+    if (timer.events) put(draft, "events", eventId, { events: timer.events });
     if (rule) {
       const run = enqueue(draft, rule, eventId, timer.lane, timer.agent === rule.to ? timer.session : null);
       if (run !== null) dispatch(draft, eventId, rule, { state: "accept", strength: "explicit", reason: "timer" });
