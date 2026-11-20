@@ -40,6 +40,8 @@ export type Result = {
   /** What the Agent said under its conclusion: the report itself, shown to the person. */
   detail?: string;
   error?: string;
+  /** A failed round's agent can't work again before this time, such as a subscription's usage limit resetting then. */
+  limitedUntil?: string;
   session?: string;
   usage?: Usage;
   report?: Report;
@@ -382,6 +384,7 @@ export function parseResult(input: unknown): Result {
       "summary",
       "detail",
       "error",
+      "limitedUntil",
       "session",
       "usage",
       "ask",
@@ -404,6 +407,9 @@ export function parseResult(input: unknown): Result {
     throw new InputError("summary、error、session 最多 500 字");
   }
   if (!optional(result.detail, RESULT_DETAIL)) throw new InputError(`detail 最多 ${RESULT_DETAIL} 字`);
+  if (result.limitedUntil !== undefined && (result.outcome !== "failed" || !dateTime(result.limitedUntil))) {
+    throw new InputError("limitedUntil 只能跟 failed 一起交，要是带时区的 ISO 时间");
+  }
   if (!validUsage(result.usage)) throw new InputError("usage 要是对象，里面要是有限的非负数字");
   if (!listOf(result.ask, 5, validAsk)) {
     throw new InputError("ask 每一项要有 title、text 和 2 到 5 个 options，recommend 是其中一个的序号，最多 5 项");

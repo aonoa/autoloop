@@ -70,6 +70,8 @@ type Reading = {
   usage?: { input?: number; output?: number; cached?: number; cost?: number };
   sessionUsage?: { input?: number; output?: number; cached?: number; cost?: number };
   error?: string;
+  /** With `error`: the agent is out of quota and can take no work before this ISO time. */
+  limitedUntil?: string;
   finished?: boolean;
   started?: boolean;
   progress?: { step: string; detail?: string; kind?: string }[];
@@ -82,6 +84,8 @@ type Adapter = {
   check?(program?: string): string | null;
 };
 ```
+
+CLI 因为用量到了上限（订阅额度、限流窗口）没跑成时，和 `error` 一起返回 `limitedUntil`：它能再干活的时间，带时区的 ISO 文字。接单程序把它随 `failed` 交给中台，中台到这个时间前不再派活给这个 Agent，排着的事件到点接着派，也不为它开新会话重试；时间写错的不交。内置的 Claude Code 插件读 `api_error` 为 `usage_limit_reached` 的结果，时间取它之前 `rate_limit_event` 里的 `resetsAt`，没有就按一小时后。
 
 ### `command(turn)`
 

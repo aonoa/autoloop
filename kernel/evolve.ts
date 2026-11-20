@@ -21,6 +21,7 @@ export const TABLES = [
   "config",
   "due",
   "pauses",
+  "limits",
 ] as const;
 export type Table = (typeof TABLES)[number];
 export type Change = { table: Table; key: string; row: Row | null };
@@ -213,6 +214,7 @@ export function keyOf(table: Table, row: Row): string {
   if (table === "seen" || table === "keys") return `${row.kind}:${row.name}`;
   if (table === "due") return `${row.kind}:${row.key}`;
   if (table === "pauses") return row.name;
+  if (table === "limits") return row.agent;
   return "rules";
 }
 export function empty(db = new DatabaseSync(":memory:")) {
