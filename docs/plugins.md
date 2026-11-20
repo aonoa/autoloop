@@ -87,6 +87,8 @@ type Adapter = {
 
 CLI 因为用量到了上限（订阅额度、限流窗口）没跑成时，和 `error` 一起返回 `limitedUntil`：它能再干活的时间，带时区的 ISO 文字。接单程序把它随 `failed` 交给中台，中台到这个时间前不再派活给这个 Agent，排着的事件到点接着派，也不为它开新会话重试；时间写错的不交。内置的 Claude Code 插件读 `api_error` 为 `usage_limit_reached` 的结果，时间取它之前 `rate_limit_event` 里的 `resetsAt`，没有就按一小时后。
 
+Windows 原生运行支持 `.exe`/`.com`、PowerShell `.ps1` 和 npm 生成的 `.cmd` 包装（直接执行其 JS 入口或 `.exe`，保留中文、多行及引号）。其他 `.bat`/`.cmd` 不作为 shell 源码启动，请用可执行程序或 `node script.js`。Unix 沿用登录 shell 查找命令，内置 Agent 插件（如 Claude Code、Codex）找不到程序时再看交互式 shell 的 PATH（`~/.zshrc`、`~/.bashrc` 里加的目录），`--command` 写的程序要在登录 shell 的 PATH 上或写完整路径；Windows 按 PATH 和 PATHEXT 找；Agent 自己也必须支持当前系统。文中的 shell、curl/jq 教程在 Unix 或 WSL 运行。
+
 ### `command(turn)`
 
 返回命令参数数组，不是 shell 字符串。参数按原样传给进程，不经过 shell 解释。
