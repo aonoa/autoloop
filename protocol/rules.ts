@@ -221,7 +221,7 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
     if (!ID.test(id)) issues.push(`来源的编号${ID_WORDS}：${id}`);
     checkFields(issues, `来源 ${id} `, source, [
       ["name", isText, NOT_EMPTY],
-      ["adapter", isText, NOT_EMPTY, true],
+      ["adapter", isId, ID_WORDS, true],
       ["policy", isObject, "要是一个对象", true],
     ]);
     if (isObject(source) && source.policy !== undefined) {
