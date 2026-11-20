@@ -191,7 +191,7 @@ async function runReviewer(
             new Error(
               signal && child.killed
                 ? `审查超过 ${REVIEW_MINUTES} 分钟没有完成，已停止`
-                : `审查没有完成：${stderr.slice(-1000)}`,
+                : `审查没有完成：${tail(stderr, 1000)}`,
             ),
           ),
     );
