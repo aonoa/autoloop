@@ -238,7 +238,7 @@ export function jobOf(view: View, run: Row, env: Environment, now = Date.parse(r
   // A dispatch round names no real matter: its own thread would only offer a made-up rule and lane back to the model.
   const runThread = run.kind === "dispatch" ? undefined : threadOf(view, rules, run, now);
   // A dispatcher is not a rule's work: it needs a place to read from and a name, but no rule prompt or cwd.
-  const { name, cwd, skill, prompt, title, emits } = definition ?? {
+  const { name, cwd, skill, prompt, title, emits, tags } = definition ?? {
     name: run.kind === "dispatch" ? DISPATCH_NAME : run.rule,
     // A dispatch has no rule and no project folder. It still needs a real, harmless place to start from: the worker
     // expands `~` and refuses a missing directory, so an empty cwd would fail before the read-only round begins.
@@ -247,6 +247,7 @@ export function jobOf(view: View, run: Row, env: Environment, now = Date.parse(r
     prompt: undefined,
     title: undefined,
     emits: undefined,
+    tags: undefined,
   };
   const { maxActive: _maxActive, ...agent } = rules.agents[run.agent];
   // An assessor reads and judges; a speculative try rehearses. Neither may change files or reach the outside world.
@@ -333,6 +334,7 @@ export function jobOf(view: View, run: Row, env: Environment, now = Date.parse(r
       ...(run.kind === "dispatch" && {
         dispatch: dispatchSnapshot(view, rules, sourceOf(view, run.id) ?? "", events[0]?.type ?? "", now),
       }),
+      ...(tags && { tags }),
     },
   };
 }

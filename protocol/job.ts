@@ -98,5 +98,7 @@ export type Job = {
       matters: { project?: string; rule: string; lane: string; stage: string; lastRun: number }[];
       recentRuns: { run: number; project?: string; rule: string; state: string; summary: string; at: string | null }[];
     };
+    /** The rule's tags, as written; only when it has them. */
+    tags?: string[];
   };
 };

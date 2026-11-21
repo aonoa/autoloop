@@ -897,6 +897,12 @@
               },
               "required": ["minConfidence", "create", "workers", "projects", "matters", "recentRuns"],
               "additionalProperties": false
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": ["events", "answers", "timers", "waiting", "open", "decided"],
