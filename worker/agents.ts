@@ -70,6 +70,9 @@ const found = new Map<string, string>();
 /** Where a program is: on the login shell's PATH (launchd and systemd start with a bare one), or in one of these. */
 export function findProgram(name: string, elsewhere: () => string[] = () => []) {
   let program = found.get(name);
+  // An update can delete the program it found while the worker keeps running, and the path it cached then starts nothing:
+  // 2026-11-21 the Codex app moved to a new folder mid-morning and every round failed until the worker restarted.
+  if (program && !existsSync(program)) program = undefined;
   if (!program) {
     let onPath: string | null = null;
     if (process.platform === "win32") onPath = findOnPath(name, [".exe", ".com", ".cmd", ".ps1"]);
