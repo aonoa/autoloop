@@ -352,7 +352,7 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
 - `notice` 可选填布尔字段 `fyi`：`true` 表示「仅告知」，卡片创建时就是 `closed`，仍会在创建后的 24 小时内投递，飞书显示灰卡、不带「已处理」按钮；不会进入后续轮次的 `open`，点击也不会产生回答事件。省略或填 `false` 时，通知带「已处理」按钮，也能被 `resolve` 结案。它一创建就结案了，所以同一个 `key` 下一轮再写还会再发一张；同一轮重试只发一次。规则写了 `tell: "never"` 时照样不发。老中台不认识这个字段，会拒收整份回执：中台和接单程序分开部署时先升中台。
 - `resolve` 只能结同来源、同组、这一轮领活前就有的卡片，越界的写进 `rejected`，不影响这一轮的结果。
 - `later` 的 `key` 范围是这个事项，同一个 `key` 再写一次就是改时间。
-- `events` 的来源由规则的 `emits` 决定，回执改不了。
+- `events` 的来源由规则的 `emits` 决定，回执改不了。规则没写的类型、这个来源已经用同一编号记过另一件事的不记，写进 `rejected`，不影响这一轮的结果。同一件事原样重发用同一个编号，照样只记一次，不算没记上；不同的事换编号。
 - `context.events[].attachments` 是这一轮可读的附件元数据；接单程序据此下载本地文件。回执里的 `events` 不能新增任意附件引用，否则来源归属校验会拒绝整条事件。
 - `report` 是这一轮的结构化状态（`progress`/`waiting`/`ready`/`blocked`/`failed`/`dropped`），用来算事项阶段；`verdict` 只由研判轮填写。两者都可以不写。
 - 研判轮不做事，只读事件并交 `verdict`。`accept` 才写决定和授权并排真正的活；`stop`/`ignore`/`unavailable` 只留下决定。研判的 `reason` 与 `scope` 会写进决定；预演交付后补授权时也沿用这两项，不会退回 gate 的第一条决定。研判轮没写 `verdict`、被取消，或连续失败到不再重试，事件记为 `unavailable`，对应规则记为 `refused`，不会永远挂着；同一条事件和规则只留一条 `unavailable`。规则在研判排队时被删掉，也按这一条结算。
