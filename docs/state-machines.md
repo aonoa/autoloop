@@ -47,20 +47,20 @@
 
 权威在 GitHub PR（head/base/draft/closed/merged/auto_merge）、标签、提交状态、工作流、健康版本。进度事件仅供展示。`plugins/delivery/delivery.ts` 每步重读，`run.ts/handoff.ts` 负责退回和约重查。
 
-| 状态             | 权威条件及改动入口                                                                                          |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| 待交付           | 交接 CLI/本人加 deliver；`poll.ts` 按 PR、head、标签事件发稳定事件，不留游标                                |
-| 已接手/审查中    | 执行器写 delivery=pending，读固定 main 上的设置；`review.ts` 执行策略                                       |
-| 等修复           | 审查状态 failure、可信审查账本含未处理项；不可同提交重新审一遍抹掉发现                                      |
-| 检查中           | 当前 head 最新 pull_request workflow 及要求的矩阵 job 都成功；转 ready 之前的检查不算                       |
-| 合并中           | main/head/base/标签/策略仍匹配；执行器调用 merge/auto-merge 并读回，响应丢失先确认                          |
-| 发布中           | PR 已合并且 deliver 仍在；`waitLive` 等覆盖 merge 的 Ship 成功并核对线上版本                                |
-| live             | Ship 成功且健康版本包含目标，执行器写 delivery=success、清标签、报阶段                                      |
-| merged/docs_only | 没线上服务只完成合并；或健康版本到目标全差异只有内部文档，无需上线；描述必须区分                            |
-| reviewed         | deliver-review 要求只审查，完成清标签；部分清除失败不能变成全文交付                                         |
-| returned         | delivery=failure，去 deliver/deliver-review；deliver-attended 由交接者领取，三分钟未领才按既有规则转告      |
-| withdrawn        | 检查中撤 deliver，关闭 auto-merge，成功结束但未合并发布，明确报告撤回；不等于 live                          |
-| retrying         | 中台 later 的 delivery-retry 保存 head、GitHub/执行错误计数；换 head 清计数，达限退回；不可写结果时保留重交 |
+| 状态 | 权威条件及改动入口 |
+| --- | --- |
+| 待交付 | 交接 CLI/本人加 deliver；`poll.ts` 按 PR、head、标签事件发稳定事件，不留游标 |
+| 已接手/审查中 | 执行器写 delivery=pending，读固定 main 上的设置；`review.ts` 执行策略 |
+| 等修复 | 审查状态 failure、可信审查账本含未处理项；不可同提交重新审一遍抹掉发现 |
+| 检查中 | 当前 head 最新 pull_request workflow 及要求的矩阵 job 都成功；转 ready 之前的检查不算 |
+| 合并中 | main/head/base/标签/策略仍匹配；执行器调用 merge/auto-merge 并读回，响应丢失先确认 |
+| 发布中 | PR 已合并且 deliver 仍在；`waitLive` 等覆盖 merge 的 Ship 成功并核对线上版本 |
+| live | Ship 成功且健康版本包含目标，执行器写 delivery=success、清标签、报阶段 |
+| merged/docs_only | 没线上服务只完成合并；或健康版本到目标全差异只有内部文档，无需上线；描述必须区分 |
+| reviewed | deliver-review 要求只审查，完成清标签；部分清除失败不能变成全文交付 |
+| returned | delivery=failure，去 deliver/deliver-review；deliver-attended 由交接者领取，三分钟未领才按既有规则转告 |
+| withdrawn | 检查中撤 deliver，关闭 auto-merge，成功结束但未合并发布，明确报告撤回；不等于 live |
+| retrying | 中台 later 的 delivery-retry 保存 head、GitHub/执行错误计数；换 head 清计数，达限退回；完整检查还在跑时只顺延、不计数；不可写结果时保留重交 |
 
 关闭未合并的 PR 先写 delivery 失败再清标签，避免等待者卡 pending。ask-owner 是独立 Issue 的转告状态，转告成功才清除，不是上线阶段。来源只认可信账号的 `delivery-agent/<PR号>` 状态；PR 正文审查账本与可信状态绑定轮次、head、审查器和正文摘要。免审不是审查通过，填写「处理」不是复审完成；连续两轮挡上线后只认可信账号写的 `delivery-owner/<PR号>`。
 
