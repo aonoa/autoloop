@@ -14,7 +14,7 @@
 
 **Agent Autoloop** 是一个极轻量的自动化中台。它把任务调度做成一个零外部依赖的**内核**，把事件来源、Agent、通知通道，甚至代码上线流水线全部拆成可随时插拔的**插件**。
 
-- **一台电脑、一条命令就能跑。** 装在你的 Windows、Mac 或 Linux 上，不用买云服务器，也不用开放公网端口。
+- **一台电脑、一条命令就能跑。** 装在你的 Windows、Mac 或 Linux 上，不用买云服务器，也不用开放公网端口；需要多台电脑干活时，再加一台中台，其余机器只接活，见[多机部署](docs/operations.md#多机部署)。
 - **一行配置接新 Agent。** 不需要 SDK，也不需要改 Agent 源码，能接收提示词并打印最后一条回复的命令行工具都能接。
 - **没有后台界面。** 需要你拍板时把卡片推到飞书、钉钉、企微、Slack、Discord 或桌面通知；想看全局进展，敲一行命令。
 
@@ -102,11 +102,25 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 `agent-autoloop pause <规则>`、`resume <规则>` 暂停和恢复一条规则，暂停期间到点不跑、来事件不接也不排队，恢复后不自动补跑；恢复时会列出暂停期间跳过的事件，照着给出的 `agent-autoloop replay <规则> --since <时间>` 一次补跑，每条只补一次。`agent-autoloop run <规则>` 立即跑一轮。这些记在中台的日志里，不改 `rules.json`。`agent-autoloop runs [规则]` 列出做完的轮次，`--before <第几轮>` 往前翻，拿到编号再用 `agent-autoloop why <第几轮>` 看来龙去脉。`agent-autoloop wakeups [规则]` 把最近 100 轮按规则和叫醒原因（约好的复查、你的回答、别的事件）分组，列出每组的轮数、已上报的用量和几个轮次编号，方便看出哪条规则在反复复查。
 
-`agent-autoloop usage [第几轮 | 规则] [--last 条数] [--json]` 按任务看用量：每个轮次的输入、输出、缓存读取和费用，以及这些轮次的合计。不写参数看最近 20 轮；`--last` 改条数；写轮次编号只看那一轮，写规则名只看这条规则。没上报的字段会逐项写明，不当成零。
+`agent-autoloop usage [第几轮 | 规则] [--last 条数] [--json]` 按任务看用量：每个轮次的输入、输出、缓存读取和费用，以及这些轮次的合计。不写参数看最近 20 轮；`--last` 改条数；写轮次编号只看那一轮，写规则名只看这条规则。没上报的字段会逐项写明，不当成零。它通过本人接口读中台的轮次记录，多台电脑部署时在能连到中台的机器上运行即可。
 
 平时不用管磁盘：日志会一直增长，但其中最大的一块是心跳和通道轮询。停掉中台后运行 `agent-autoloop compact` 可以把保留期外的那部分清掉，状态不变；默认保留最近 14 天，`--keep-days` 可改，细节见[压缩日志](docs/operations.md#压缩日志)。
 
 保存后几秒内自动生效，可以运行 `agent-autoloop check` 检查，`agent-autoloop check <文件>` 检查一份草稿，不碰正在跑的中台；`agent-autoloop rules explain [文件]` 看生效的规则和下次定时（也可以指定一份草稿），`agent-autoloop emit <类型> --dry-run` 预演一条事件会派给谁（不连接中台、不写日志）。就算改错了，或者文件被删、读不到，系统也会继续按旧规则跑，并发卡片提醒你。
+
+### 常用命令速查
+
+| 想做什么                             | 命令                                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| 看现在谁在线、在做什么、今天花了多少 | `agent-autoloop status`                                                                                              |
+| 按任务看每轮输入、输出、缓存和费用   | `agent-autoloop usage --last 20`                                                                                     |
+| 看某一轮或某条规则的历史             | `agent-autoloop runs [规则]`、`agent-autoloop why <第几轮>`                                                          |
+| 看待回答的问题、受阻事项和决定       | `agent-autoloop board`、`agent-autoloop decisions`、`agent-autoloop mandates`                                        |
+| 回答或结案一张卡片                   | `agent-autoloop answer <卡片> <序号>`、`agent-autoloop resolve <卡片> <结果>`                                        |
+| 暂停、恢复或立即跑一条规则           | `agent-autoloop pause <规则>`、`agent-autoloop resume <规则>`、`agent-autoloop run <规则>`                           |
+| 检查配置和接入                       | `agent-autoloop doctor`、`agent-autoloop check`、`agent-autoloop conformance <测试中台地址> --config <测试凭据文件>` |
+| 接一台只干活的电脑                   | `agent-autoloop join <中台地址> --worker <名字> --key <密钥>`                                                        |
+| 备份、压缩日志或卸载                 | `agent-autoloop backup`、`agent-autoloop compact`、`agent-autoloop uninstall`                                        |
 
 ### Agent 怎么跟中台配合？
 
@@ -127,14 +141,14 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 ```
 ````
 
-除了提问（`ask`），还能发通知（`notice`）、关闭已解决的卡片（`resolve`）、预约复查（`later`）和触发新事件（`events`）。通告不需要回答，但结案时可以顺手写一句处理说明，这句话会留在卡片上；只是告诉一声的通告标成 `fyi`，不带按钮。万一 JSON 写错了，中台只让它在原会话里重写最后这段回复，不会把已经干完的业务重做一遍；重写也失败时，保留原结论并通知你回执没有生效（通用命令没有会话，直接走这一步）。接着旧会话跑也一样：会话接不上才开新的；接上了、干到一半断了，就算没跑成，过几分钟回到原会话重试，不开新会话重做。同一事项的新事件默认开新会话；规则写 `"resume": true` 就接着上一轮的会话。Claude Code 的订阅用量到了上限，中台按它报的恢复时间停止给它派活，排着的和新来的事件都留着，到点自动接着派，并通知你一次几点恢复。
+除了提问（`ask`），还能发通知（`notice`）、关闭已解决的卡片（`resolve`）、预约复查（`later`）和触发新事件（`events`）。通告不需要回答，但结案时可以顺手写一句处理说明，这句话会留在卡片上；只是告诉一声的通告标成 `fyi`，不带按钮。万一 JSON 写错了，中台只让它在原会话里重写最后这段回复，不会把已经干完的业务重做一遍；重写也失败时，保留原结论并通知你回执没有生效（通用命令没有会话，直接走这一步）。接着旧会话跑也一样：会话接不上才开新的；接上了、干到一半断了，就算没跑成，过几分钟回到原会话重试，不开新会话重做。同一事项的新事件默认开新会话；规则写 `"resume": true` 就接着上一轮的会话。不同规则或来源表示同一件事时，可以在规则里写同一个 `matter`，它们的活跃轮次会互相看见；确实做完整件事后，回执里的 `resolveMatter` 只会结掉这一轮领活前留下的同事项卡片，不会替你结别的事。Claude Code 的订阅用量到了上限，中台按它报的恢复时间停止给它派活，排着的和新来的事件都留着，到点自动接着派，并通知你一次几点恢复。
 
 ### 多项目与调度 Agent
 
-一个群或一台中台可以同时跑多个互不相干的**项目**，各自有独立的会话和历史：
+一个群或一台中台可以同时跑多个互不相干的**项目**，各自有独立的会话和历史。规则里写 `project` 时，同一项目的不同规则会归到同一组；`group` 只控制并发，不改变项目归属：
 
 - 群里在消息开头写 `/项目短名`（比如 `/shop 上架这个商品`），这一段就从群事项里单独分出这个项目的 lane，`/shop`、`/site` 各自有历史；没有前缀的消息仍归整个群共用。项目短名只用于识别事项，Agent 在哪个目录、用什么权限仍只由规则决定。
-- `agent-autoloop project add <短名> --description "一句话说明" [--worker <节点>] [--cwd <目录>] [--agent <Agent>] [--rule <规则名>]` 一条命令同时写好 `rules.json` 和 InSoulForge Activity 配置；`agent-autoloop project list` 查看、`agent-autoloop project remove <短名>` 删除。`--description` 是给调度 Agent 读的项目说明。
+- `agent-autoloop project add <短名> --description "一句话说明" [--worker <节点>] [--cwd <目录>] [--agent <Agent>] [--rule <规则名>]` 一条命令同时写好 `rules.json` 和 InSoulForge Activity 配置；`agent-autoloop project list` 查看、`agent-autoloop project remove <短名>` 删除。`--description` 是给调度 Agent 读的项目说明。节点的唯一来源是 Agent 的 `worker`，`project` 不另存一份；`--worker` 只是选择一个已有 Agent 所在的节点。先在节点机用 `agent-autoloop join` 接上中台，见[多机部署](docs/operations.md#多机部署)。
 
 事件没命中任何规则、也没命中别名时，可以打开可选的**调度 Agent**（`policy.dispatch`，默认关闭）：它是一层**只读**控制面，从项目说明、别名、节点在线状态、最近会话和你的纠正记录里判断该放进哪个项目，只返回 `route`（项目、`continue`/`new`/`ask` 会话、置信度、理由），中台再复核项目、来源、发送人、节点和置信度后才真正派活；不是任务的聊天可以带 `fyi` 直接答回原会话，实在放不进去就发一张“未分配”卡片。外部系统因此不需要知道规则、目录或节点。开启 `create` 时它只能**提议**新建项目，由中台校验后写成待办、宿主再写入配置。详见[调度 Agent 配置](docs/configuration.md#调度-agentpolicydispatch)。
 
@@ -142,17 +156,17 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 每套模板都提供示例规则和启用说明。
 
-| 想做什么 | 已经封装好的流程 |
-|---|---|
-| [每日早报](examples/recipes/morning-brief/README.md) | 默认每天 8 点整理本地笔记和 Git 提交，写入 `briefs/YYYY-MM-DD.md` |
-| [跟进 GitHub Issue](examples/recipes/github-issues/README.md) | 每 5 分钟查新 Issue，在本地改代码并通知你查看；不提交、不推送、不回复 Issue |
-| [线上告警排查](examples/recipes/ops-alerts/README.md) | 接收报错、对照代码查原因，需要重启时发卡片询问，回答后继续 |
-| [用户反馈处理](examples/recipes/feedback/README.md) | 重读反馈当前状态、修复、交付核实、准备回复；需要决定时飞书问你，回答后继续 |
-| [网站巡检](examples/recipes/website-watch/README.md) | 每 5 分钟检查状态和关键内容，首次异常交给 Agent，持续异常不重复通知，恢复后更新原卡片 |
-| [飞书周报与业务摘要](examples/recipes/feishu-brief/README.md) | 周日 18 点按你的权限读汇报和指定表格，生成本地摘要；飞书只发简短摘要，完整稿留在本机 |
-| [收件箱分诊](examples/recipes/inbox-triage/README.md) | 默认每天 8 点读过去 24 小时的未读邮件，写成清单和回复草稿；不发送、不改邮箱状态 |
-| [PR 自动交付](skills/agent-autoloop/SKILL.md#交付流水线) | 打上 `deliver` 标签后，审查、等 CI、合并、等发布并核对线上版本 |
-| [跟进 CNB 仓库事件](examples/recipes/cnb-events/README.md) | 把 CNB 的 Issue、评论、PR 和 push 变成事件；轮询或流水线转发，规则写法和 GitHub 一样 |
+| 想做什么                                                      | 已经封装好的流程                                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [每日早报](examples/recipes/morning-brief/README.md)          | 默认每天 8 点整理本地笔记和 Git 提交，写入 `briefs/YYYY-MM-DD.md`                     |
+| [跟进 GitHub Issue](examples/recipes/github-issues/README.md) | 每 5 分钟查新 Issue，在本地改代码并通知你查看；不提交、不推送、不回复 Issue           |
+| [线上告警排查](examples/recipes/ops-alerts/README.md)         | 接收报错、对照代码查原因，需要重启时发卡片询问，回答后继续                            |
+| [用户反馈处理](examples/recipes/feedback/README.md)           | 重读反馈当前状态、修复、交付核实、准备回复；需要决定时飞书问你，回答后继续            |
+| [网站巡检](examples/recipes/website-watch/README.md)          | 每 5 分钟检查状态和关键内容，首次异常交给 Agent，持续异常不重复通知，恢复后更新原卡片 |
+| [飞书周报与业务摘要](examples/recipes/feishu-brief/README.md) | 周日 18 点按你的权限读汇报和指定表格，生成本地摘要；飞书只发简短摘要，完整稿留在本机  |
+| [收件箱分诊](examples/recipes/inbox-triage/README.md)         | 默认每天 8 点读过去 24 小时的未读邮件，写成清单和回复草稿；不发送、不改邮箱状态       |
+| [PR 自动交付](skills/agent-autoloop/SKILL.md#交付流水线)      | 打上 `deliver` 标签后，审查、等 CI、合并、等发布并核对线上版本                        |
+| [跟进 CNB 仓库事件](examples/recipes/cnb-events/README.md)    | 把 CNB 的 Issue、评论、PR 和 push 变成事件；轮询或流水线转发，规则写法和 GitHub 一样  |
 
 **启用：** 打开对应说明。模板带任务 Skill 时，把它放进所用 Agent 的 skills 目录。把示例规则合入 `~/.agent-autoloop/rules.json`，替换电脑名和路径，再运行 `agent-autoloop check`。
 
@@ -164,12 +178,12 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 内置插件随程序安装，填好配置即可启用；第三方插件用 `agent-autoloop add <git 地址>` 安装。
 
-| 方向 | 内置 | 配置 |
-|---|---|---|
-| **事件**：怎么发现新活 | [GitHub Webhook](plugins/github/source.ts)、[GitLab Webhook](plugins/gitlab/source.ts)、[CNB 仓库动态](plugins/cnb/source.ts)、[HTTP 接口](docs/protocol.md#来源把世界变成事件)、[定时规则](skills/agent-autoloop/SKILL.md#改规则)、[Issue 轮询脚本](examples/watch-github-issues.sh) | [说明](skills/agent-autoloop/SKILL.md#接一个事件插件) |
-| **Agent**：谁来干活 | [Claude Code](plugins/claude/agent.ts)、[Codex](plugins/codex/agent.ts)、[ACP](plugins/acp/agent.ts)、[DeepSeek Harness](plugins/dsh/agent.ts)、[ZCode](plugins/zcode/agent.ts)、[通用命令](plugins/command/agent.ts) | [说明](skills/agent-autoloop/SKILL.md#接一个-agent) |
-| **通道**：去哪找你拍板 | [桌面通知](plugins/desktop/channel.ts)（默认开启）、[飞书](plugins/feishu/channel.ts)、[QQ 机器人](plugins/qq/channel.ts)、[QQ（NapCat）](plugins/napcat/channel.ts)、[钉钉 / 企微 / Slack / Discord](plugins/webhook/templates.ts) | [说明](skills/agent-autoloop/SKILL.md#接一个通道) |
-| **交付**：把 CI/CD 也做成插件 | [`delivery`](plugins/delivery/delivery.ts) | [说明](skills/agent-autoloop/SKILL.md#交付流水线) |
+| 方向                          | 内置                                                                                                                                                                                                                                                                                  | 配置                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| **事件**：怎么发现新活        | [GitHub Webhook](plugins/github/source.ts)、[GitLab Webhook](plugins/gitlab/source.ts)、[CNB 仓库动态](plugins/cnb/source.ts)、[HTTP 接口](docs/protocol.md#来源把世界变成事件)、[定时规则](skills/agent-autoloop/SKILL.md#改规则)、[Issue 轮询脚本](examples/watch-github-issues.sh) | [说明](skills/agent-autoloop/SKILL.md#接一个事件插件) |
+| **Agent**：谁来干活           | [Claude Code](plugins/claude/agent.ts)、[Codex](plugins/codex/agent.ts)、[ACP](plugins/acp/agent.ts)、[DeepSeek Harness](plugins/dsh/agent.ts)、[ZCode](plugins/zcode/agent.ts)、[通用命令](plugins/command/agent.ts)                                                                 | [说明](skills/agent-autoloop/SKILL.md#接一个-agent)   |
+| **通道**：去哪找你拍板        | [桌面通知](plugins/desktop/channel.ts)（默认开启）、[飞书](plugins/feishu/channel.ts)、[QQ 机器人](plugins/qq/channel.ts)、[QQ（NapCat）](plugins/napcat/channel.ts)、[钉钉 / 企微 / Slack / Discord](plugins/webhook/templates.ts)                                                   | [说明](skills/agent-autoloop/SKILL.md#接一个通道)     |
+| **交付**：把 CI/CD 也做成插件 | [`delivery`](plugins/delivery/delivery.ts)                                                                                                                                                                                                                                            | [说明](skills/agent-autoloop/SKILL.md#交付流水线)     |
 
 **实测情况：** Claude Code、Codex 和 ACP（官方 Codex ACP 适配器）跑通了多轮问答和跨进程会话续接；ZCode 跑通了提问、回答后接回原会话；飞书跑通了发送、按钮回调和卡片更新；QQ 机器人的 Gateway 鉴权、按钮回调、互动确认和发送用本地假服务验证过，没连过真实 QQ 开放平台；NapCat 通道的发送、引用回答和多卡片拒绝猜测用本地假 OneBot 验证过，没连过真实 NapCat 或 QQ 账号；四种 Webhook 模板只在本地模拟服务上验证过，GitLab Webhook 按官方文档的格式测试，没连过真实 GitLab。CNB 的仓库动态按小时返回逐行事件，插件已在真实接口上只读核对了 Issue、评论、PR、评审、push 和发布事件，并从 Issue 接口补全了正文；还没有真实仓库的事件触发过派活，流水线转发只用文档里的 `CNB_*` 变量做过离线测试。文字通道靠回答链接拍板时，要把 `hub.publicUrl` 配成手机或电脑能打开的地址。
 
@@ -177,14 +191,14 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 **其他命令行 Agent 一行接入。** 设置 `use: "command"` 并传入命令数组，`{prompt}` 作为独立参数传递，不会被当成 shell 代码执行。下面的命令整理自各家官方文档，我们还没有逐个跑过：
 
-| Agent | 接入命令 |
-|---|---|
+| Agent                                                                                                                                         | 接入命令                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/cli-help.md#dsh-headless) 旧版（内置插件要 0.2.2 或更新） | `dsh --profile headless {prompt}` |
-| [pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md) | `pi --print {prompt}` |
-| [OpenClaw](https://docs.openclaw.ai/cli/agent) | `openclaw agent exec {prompt}` |
-| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/cli) | `hermes chat -Q -q {prompt}` |
-| [Cursor](https://cursor.com/docs/cli/reference/parameters) | `agent -p --trust {prompt}` |
-| [WorkBuddy / CodeBuddy](https://www.codebuddy.ai/docs/cli/headless) | `codebuddy -p {prompt}` |
+| [pi](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md)                                                        | `pi --print {prompt}`             |
+| [OpenClaw](https://docs.openclaw.ai/cli/agent)                                                                                                | `openclaw agent exec {prompt}`    |
+| [Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/cli)                                                                           | `hermes chat -Q -q {prompt}`      |
+| [Cursor](https://cursor.com/docs/cli/reference/parameters)                                                                                    | `agent -p --trust {prompt}`       |
+| [WorkBuddy / CodeBuddy](https://www.codebuddy.ai/docs/cli/headless)                                                                           | `codebuddy -p {prompt}`           |
 
 OpenClaw 的 `agent exec` 每次默认最多跑 600 秒，到点就算失败；要跑更久的，在命令里加 `--timeout <秒>`（`0` 不限时）。
 
@@ -209,12 +223,12 @@ Windows 用 `npm run test:windows` 和 `node scripts/install-smoke-windows.ts`�
 
 在程序目录 `~/.agent-autoloop/app` 下运行：
 
-| 验证什么 | 命令 |
-|---|---|
-| 任何一轮的来龙去脉 | `agent-autoloop why 1` |
+| 验证什么                                                | 命令                              |
+| ------------------------------------------------------- | --------------------------------- |
+| 任何一轮的来龙去脉                                      | `agent-autoloop why 1`            |
 | 20 万步模拟断网、丢包、崩溃和重复提交，一个种子就能复现 | `node sim/random.ts 24301 200000` |
-| 强杀进程 1000 次，已确认的记录一条不丢 | `node sim/crash.ts 1000 12648430` |
-| 下面的性能数字 | `npm run benchmark` |
+| 强杀进程 1000 次，已确认的记录一条不丢                  | `node sim/crash.ts 1000 12648430` |
+| 下面的性能数字                                          | `npm run benchmark`               |
 
 ```text
 第 1 轮 · 演示
@@ -228,22 +242,22 @@ Windows 用 `npm run test:windows` 和 `node scripts/install-smoke-windows.ts`�
 
 Apple M5 Pro、24 GB、Node 24.21.0。写入逐条提交，事务落盘后才应答。
 
-| 指标 | 实测 |
-|---|---:|
-| 冷启动 | 88.78 ms |
-| 空闲内存 | 59.94 MB RSS |
-| 1000 个同时等待的长轮询 | 170.49 MB RSS |
-| 持久化写入 | 2394 条/秒 |
-| 派活 p99 | 1.82 ms |
-| 排队 5000 时被挡下的心跳 p99 | 1.66 ms |
-| 110 万条事实时的启动 | 99.8 ms |
-| 运行时依赖 | 0 |
+| 指标                         |          实测 |
+| ---------------------------- | ------------: |
+| 冷启动                       |      88.78 ms |
+| 空闲内存                     |  59.94 MB RSS |
+| 1000 个同时等待的长轮询      | 170.49 MB RSS |
+| 持久化写入                   |    2394 条/秒 |
+| 派活 p99                     |       1.82 ms |
+| 排队 5000 时被挡下的心跳 p99 |       1.66 ms |
+| 110 万条事实时的启动         |       99.8 ms |
+| 运行时依赖                   |             0 |
 
 历史变大后，状态汇总会变慢，日志和索引也继续占磁盘；格式变化后的首次启动要从日志全量重建，110 万条用时 48.2 秒。[完整数据和测法](docs/protocol.md#历史增长实测)。
 
 ## 用量与合规说明
 
-中台直接调用你本机已经安装并登录好的命令行工具，不会读取或转存你的账号凭据。模型调用消耗算在你自己的账号名下，额度和使用范围遵循各家模型厂商的服务条款。
+中台直接调用各台接单电脑上已经安装并登录好的命令行工具，不会读取或转存你的账号凭据。模型调用消耗算在你自己的账号名下，额度和使用范围遵循各家模型厂商的服务条款。
 
 在高频自动化场景下，各家厂商通常更建议使用 API Key（个人订阅额度主要是为日常人工交互设计的，详见 [Anthropic](https://code.claude.com/docs/en/legal-and-compliance) 与 [OpenAI](https://learn.chatgpt.com/docs/auth) 的官方说明）。如果你用它对外提供服务，请使用 API Key。本项目为独立开源项目，与上述厂商无隶属或背书关系。
 
@@ -260,22 +274,22 @@ Apple M5 Pro、24 GB、Node 24.21.0。写入逐条提交，事务落盘后才应
 <details>
 <summary><strong>仓库目录</strong></summary>
 
-| 位置 | 放什么 |
-|---|---|
-| `kernel/` | 内核：决策、事实日志、状态投影、到期任务、规则匹配、接口行为与卡片表单 |
-| `host/` | 运行外壳：Node HTTP、文件与 SQLite 连接、时钟、配置、状态汇总、后台服务和插件加载 |
-| `protocol/` | 通信格式、JSON Schema、输入校验、HTTP 客户端和一致性检查 |
-| `worker/` | 接单程序：领活、运行 Agent、心跳与停止、读取和提交回执 |
-| `cli/`、`bin/` | 用户命令及启动入口，包括状态、回答、`why`、MCP、更新与卸载 |
-| `plugins/` | 内置 Agent、事件、通道和交付插件 |
-| `integrations/` | 外部产品对接：InSoulForge 的 QQ 机器人 Activity（收事件、回投通道和测试） |
-| `examples/recipes/` | 完整场景：规则、任务 Skill 和启用说明 |
-| `examples/plugins/`、`examples/skills/`、`examples/*.sh` | 最小插件模板、独立任务手册和 Shell 示例 |
-| `skills/agent-autoloop/` | 中台的正式配置与操作手册，安装时也提供给 Agent 使用 |
-| `docs/` | 通信协议、插件开发说明与中英文架构图 |
-| `tests/`、`sim/` | 日常行为测试，以及模拟、穷举、强杀和变异检查 |
-| `scripts/`、`.github/workflows/` | 性能与真机验证、安装冒烟脚本，以及 Windows / Linux / macOS CI |
-| 根目录文档与 `install.sh` | 中英文 README、安装说明、安全边界、开发约定、许可证与安装脚本 |
+| 位置                                                     | 放什么                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `kernel/`                                                | 内核：决策、事实日志、状态投影、到期任务、规则匹配、接口行为与卡片表单            |
+| `host/`                                                  | 运行外壳：Node HTTP、文件与 SQLite 连接、时钟、配置、状态汇总、后台服务和插件加载 |
+| `protocol/`                                              | 通信格式、JSON Schema、输入校验、HTTP 客户端和一致性检查                          |
+| `worker/`                                                | 接单程序：领活、运行 Agent、心跳与停止、读取和提交回执                            |
+| `cli/`、`bin/`                                           | 用户命令及启动入口，包括状态、回答、`why`、MCP、更新与卸载                        |
+| `plugins/`                                               | 内置 Agent、事件、通道和交付插件                                                  |
+| `integrations/`                                          | 外部产品对接：InSoulForge 的 QQ 机器人 Activity（收事件、回投通道和测试）         |
+| `examples/recipes/`                                      | 完整场景：规则、任务 Skill 和启用说明                                             |
+| `examples/plugins/`、`examples/skills/`、`examples/*.sh` | 最小插件模板、独立任务手册和 Shell 示例                                           |
+| `skills/agent-autoloop/`                                 | 中台的正式配置与操作手册，安装时也提供给 Agent 使用                               |
+| `docs/`                                                  | 通信协议、插件开发说明与中英文架构图                                              |
+| `tests/`、`sim/`                                         | 日常行为测试，以及模拟、穷举、强杀和变异检查                                      |
+| `scripts/`、`.github/workflows/`                         | 性能与真机验证、安装冒烟脚本，以及 Windows / Linux / macOS CI                     |
+| 根目录文档与 `install.sh`                                | 中英文 README、安装说明、安全边界、开发约定、许可证与安装脚本                     |
 
 读代码可以从 `bin/agent-autoloop.ts` → `cli/main.ts` 开始，再按功能进入 `host/`、`worker/` 或 `plugins/`；内核设计先看[协议](docs/protocol.md)。同名文件分属不同层：`host/http.ts` 转换 Node 请求，`kernel/http.ts` 定义接口行为；`protocol/rules.ts` 校验输入，`kernel/rules.ts` 定义规则类型和匹配。
 
