@@ -272,6 +272,8 @@ Agent 不要在轮次里直接运行 `up` 重启派它来的这个中台：轮�
 
 `agent-autoloop runs [规则] [--before <第几轮>]` 列出更早做完的轮次和编号，`agent-autoloop why 42` 查一轮的事件、规则和回执；`agent-autoloop wakeups [规则]` 按叫醒原因（到期复查、人工回答、别的事件）汇总最近的轮次和用量，看哪条规则在反复复查；`GET /v1/stream?after=42` 供本人客户端按序号续读。备份用 `agent-autoloop backup [目录]`，中台运行时也能做；恢复用 `agent-autoloop restore <目录>`，要先停中台。手工备份要一起保留 `hub.db` 和权限为 0600 的 `master.key`；后者推导轮次和卡片链接的 token。日志只追加，心跳和通道轮询会一直堆积；停中台后用 `agent-autoloop compact [--keep-days 天]` 清掉保留期外的那部分，每个键的最新一条留着，状态不变（见 `docs/operations.md` 的「压缩日志」）。
 
+`agent-autoloop usage [第几轮 | 规则] [--last 条数] [--json]` 按任务看用量：每轮的输入、输出、缓存读取和费用及合计；没上报的字段逐项写明，不当成零。不写参数看最近 20 轮。
+
 ## 版本与卸载
 
 `agent-autoloop --version` 显示版本和提交。`agent-autoloop uninstall` 确认后删除自身程序、链接和服务，规则、密钥和记录保留；`--yes` 只跳过确认。

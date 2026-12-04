@@ -37,6 +37,8 @@ const HELP = `Agent 自动化中台
                                     在这台电脑上装好：一个人一台电脑就够
   agent-autoloop try                     用你的 Agent 跑一遍完整流程
   agent-autoloop wakeups [规则] [--limit 条数] [--json]  按触发原因核对历史轮次和用量（默认最近 100 条）
+  agent-autoloop usage [第几轮 | 规则] [--last 条数] [--json]
+                                    按任务看用量：每个轮次和合计的输入、输出、缓存、费用
   agent-autoloop why <第几轮> [--json]  查看时间线；--json 输出原始事实
   agent-autoloop conformance <地址> --config <测试凭据文件>
                                     在测试中台上检查协议
@@ -203,6 +205,10 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
   rules: { flags: [], usage: "用法：agent-autoloop rules explain [文件]" },
   runs: { flags: ["before", "json"], usage: RUNS_USAGE },
   wakeups: { flags: ["limit", "json"], usage: "用法：agent-autoloop wakeups [规则] [--limit 正整数] [--json]" },
+  usage: {
+    flags: ["last", "json"],
+    usage: "用法：agent-autoloop usage [第几轮 | 规则] [--last 正整数] [--json]",
+  },
   run: { flags: ["subject", "reason"], usage: "用法：agent-autoloop run <规则> [--subject 对象] [--reason 说明]" },
   service: { flags: [], usage: "用法：agent-autoloop service install|remove" },
   status: { flags: ["json"], usage: STATUS_USAGE },
@@ -671,6 +677,31 @@ async function wakeups(args: string[]) {
   console.log(named.json ? JSON.stringify(report, null, 2) : wakeupText(report));
 }
 
+async function usage(args: string[]) {
+  const { named, rest } = flags(args);
+  if (rest.length > 1 || named.last === true) return fail(TAKES.usage.usage);
+  const last = named.last === undefined ? 20 : positiveOf(named.last, TAKES.usage.usage);
+  const only = rest[0];
+  const run = only !== undefined && /^[1-9][0-9]*$/.test(only) ? runOf(only, TAKES.usage.usage) : undefined;
+  const { usageJson, usageReport, usageText } = await import("./usage-report.ts");
+  const report = await usageReport(ownerClient(), { run, rule: run === undefined ? only : undefined, limit: last });
+  if (named.json !== undefined) return console.log(JSON.stringify(usageJson(report), null, 2));
+  console.log(
+    usageText(report.rounds, {
+      timezone: report.timezone,
+      color: colorFor(process.stdout, process.env),
+      columns: process.stdout.columns,
+    }),
+  );
+}
+
+/** `--last` is a count, not a run number: one is allowed, zero is not. */
+function positiveOf(word: string, usage: string) {
+  const value = Number(word);
+  if (!/^[1-9][0-9]*$/.test(word) || !Number.isSafeInteger(value)) return fail(usage);
+  return value;
+}
+
 async function answer(args: string[]) {
   const { named, rest } = flags(args);
   const card = Number(rest[0]);
@@ -1122,6 +1153,7 @@ const commands: Record<string, () => unknown> = {
   why: () => why(args),
   runs: () => runs(args),
   wakeups: () => wakeups(args),
+  usage: () => usage(args),
   conformance: () => checkConformance(args),
   answer: () => answer(args),
   resolve: () => resolve(args),

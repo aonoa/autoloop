@@ -176,6 +176,7 @@ const EVERY_OTHER_COMMAND = [
   "tell",
   "try",
   "up",
+  "usage",
   "why",
 ];
 
