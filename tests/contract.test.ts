@@ -82,6 +82,12 @@ test("the prompt says what to do and how to end, but not what anyone wrote", () 
   assert.ok(!text.includes('"events"'), "a rule that can't emit isn't offered it");
 });
 
+test("a round is told when it may close earlier cards on the same matter", () => {
+  const text = promptFor(job() as any, "/tmp/ctx.json");
+  assert.match(text, /resolveMatter/);
+  assert.match(text, /同一事项/);
+});
+
 test("a rule's session title is the first line, filled from the subject its events share", () => {
   const titled = (title: string, subjects: string[]) => {
     const base = job();

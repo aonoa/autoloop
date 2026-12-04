@@ -63,6 +63,9 @@ type RuleWords = { skill?: string; prompt?: string };
 /** A session's name for clients that take it from the first line: {subject} and {id} filled in by the worker. */
 type RuleOptions = RuleWords & {
   title?: string;
+  /** A stable key for the same work reached through more than one rule or source. Rules that name the same matter share
+   * their live rounds and open cards; absent means each rule and lane stays on its own. */
+  matter?: string;
   /** The owner's labels, say for a project or a team: the hub only carries them, to clients and to the rule's rounds. */
   tags?: string[];
   parallel?: number;

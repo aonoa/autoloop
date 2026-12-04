@@ -189,6 +189,6 @@ test("the prompt names the matter and points at past rounds by number", () => {
   assert.match(text, /这件事是 意见:#1/);
   assert.match(text, /第 7 轮 done：查过了/);
   assert.match(text, /agent-autoloop why <第几轮>/);
-  assert.match(text, /同一对象上还有别的事在做：告警\/#1（working）/);
+  assert.match(text, /同一事项上还有别的事在做：告警\/#1（working）/);
   assert.ok(!text.includes("第 9 轮"), "the current round is not listed as past");
 });

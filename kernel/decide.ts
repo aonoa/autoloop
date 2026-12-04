@@ -17,6 +17,8 @@ import {
   takenEventsOf,
   limitOf,
   openInScope,
+  openInMatter,
+  matterOf,
   pauseOf,
   routingOf,
   sourceOf,
@@ -218,11 +220,13 @@ function createCard(draft: Draft, spec: Row) {
   const [existing] = rows(draft.view, "cards", { key: spec.key, ...(!spec.once && { state: "open" }) }, 1, true);
   if (existing) return { card: existing.id, duplicate: true };
   const { once, options, fyi, quiet, run, run_id: runId, ...fields } = spec;
+  const matter = fields.matter ?? (fields.rule ? ruleNamed(draft, fields.rule)?.matter : undefined);
   const stored = {
     run_id: runId ?? run ?? null,
     options: JSON.stringify(options ?? []),
     fyi: fyi ? 1 : 0,
     quiet: quiet ? 1 : 0,
+    ...(matter && { matter }),
   };
   const state = fyi ? { state: "closed", closed_at: draft.at } : { state: "open" };
   const card = add(draft, "cards", { ...fields, ...stored, ...state, created_at: draft.at });
@@ -1463,6 +1467,16 @@ function applyReceipt(draft: Draft, run: Row, result: Result) {
   }
   for (const ask of result.ask ?? []) cardFromReceipt(draft, run, "ask", ask);
   for (const notice of result.notice ?? []) cardFromReceipt(draft, run, "notice", notice);
+  if (result.resolveMatter !== undefined) {
+    const expected = matterOf(draft.rules, run);
+    if (result.resolveMatter !== expected) {
+      rejected.push({ what: "resolveMatter", reason: `这一轮的事项是 ${expected}，不是 ${result.resolveMatter}` });
+    } else {
+      for (const card of openInMatter(draft.view, draft.rules, run)) {
+        closeCard(draft, card, summary || "已在同一事项上完成", `第 ${id} 轮`);
+      }
+    }
+  }
   if (rule?.tell === "always" && result.outcome === "done") {
     const reply = replyOf(draft.view, id);
     const once = {

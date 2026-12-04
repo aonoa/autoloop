@@ -37,7 +37,7 @@ export type Job = {
     lane: string;
     project?: string;
     rounds: { run: number; state: string; summary: string; at: string | null }[];
-    related: { rule: string; lane: string; stage: string }[];
+    related: { rule: string; lane: string; stage: string; matter: string }[];
   };
   context: {
     events: {

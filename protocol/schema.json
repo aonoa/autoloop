@@ -301,6 +301,11 @@
           },
           "maxItems": 50
         },
+        "resolveMatter": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^[A-Za-z0-9#._:/@-]+$"
+        },
         "later": {
           "type": "array",
           "items": {
@@ -984,6 +989,10 @@
                   },
                   "stage": {
                     "type": "string"
+                  },
+                  "matter": {
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": ["rule", "lane", "stage"],

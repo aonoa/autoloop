@@ -162,6 +162,24 @@ export function openInScope(view: View, run: Row) {
   );
 }
 
+/** Cards a round may close for the same declared work, even when another rule or source left them. Only cards that were
+ * already waiting before this round was claimed are in scope: work that arrives while it runs is someone else's. */
+export function openInMatter(view: View, rules: Rules, run: Row) {
+  const matter = matterOf(rules, run);
+  if (!run.claimed_at) return [];
+  return rows(view, "cards", { state: "open" }).filter(
+    (card) =>
+      card.created_at <= run.claimed_at && cardOfMatter(rules, card) === matter && sameLane(run.lane, card.lane ?? ""),
+  );
+}
+
+/** The work a card belongs to: the matter its owning rule declares, or that rule and lane. A card with no owning rule
+ * (a source's own notice, a dispatcher's placement card) belongs to no matter and is never swept in by name. */
+function cardOfMatter(rules: Rules, card: Row) {
+  // A card keeps the matter it was made under, so renaming a rule's matter later doesn't move its history to the new work.
+  return card.matter ?? (card.rule ? matterOf(rules, { rule: card.rule, lane: card.lane ?? "" }) : null);
+}
+
 export function cardView(card: Row, env: Environment, ref: string | null = null, links = false) {
   const { id, version, kind, state, title, text, recommend, choice, answer, by, result, reply, lane, fyi } = card;
   const options: string[] = kind === "ask" ? JSON.parse(card.options) : state === "open" ? ["已处理"] : [];
@@ -202,6 +220,15 @@ function styleOf(rules: Rules, rule: Rule): "im" | "async" | undefined {
 
 /** The stable name of a matter: rule and lane, which is what a later round or a related rule can name. */
 export const threadId = (rule: string, lane: string) => `${rule}:${lane}`;
+/** The work a round belongs to: its own rule and lane, or the declared matter several rules or sources share. */
+export const matterOf = (rules: Rules, run: Row) => ruleOf(rules, run.rule)?.matter ?? threadId(run.rule, run.lane);
+
+/** Whether a card on `cardLane` is the same piece of work as a round on `runLane`. A lane-less round covers every lane
+ * of its matter; two named lanes are two pieces of work even when their rules share a matter. */
+export const sameLane = (runLane: string, cardLane: string) => runLane === "" || runLane === cardLane;
+
+/** Whether two live rounds are the same piece of work: one lane-less round covers every lane of its matter. */
+export const overlapsLane = (one: string, other: string) => one === "" || other === "" || one === other;
 
 /** What an agent can recall by hops: its own matter, its past rounds, and other live matters on the same subject. */
 function threadOf(view: View, rules: Rules, run: Row, now: number): NonNullable<Job["thread"]> {
@@ -211,23 +238,38 @@ function threadOf(view: View, rules: Rules, run: Row, now: number): NonNullable<
     summary: other.summary ?? "",
     at: other.finished_at ?? null,
   }));
-  const related = run.lane
-    ? rows(view, "runs", { lane: run.lane, state: ["queued", "claimed"] })
-        .filter((other) => other.rule !== run.rule)
-        .map((other) => ({
-          rule: other.rule,
-          lane: other.lane,
-          stage: stageOf(view, rules, other.rule, other.lane, now),
-        }))
-    : [];
+  const matter = matterOf(rules, run);
+  // Different rules and sources can reach the same declared matter; each keeps its own lane and session, but sees the
+  // others' live rounds so nobody repeats work that is already being done.
+  const related = [
+    ...rows(view, "runs", { lane: run.lane, state: ["queued", "claimed"] }),
+    ...rules.rules
+      .filter(
+        (rule) => rule.matter === matter && (rule.name !== run.rule || run.lane === "" || rule.parallel === undefined),
+      )
+      .flatMap((rule) =>
+        rows(view, "runs", { rule: rule.name, state: ["queued", "claimed"] }).filter((other) =>
+          overlapsLane(run.lane, other.lane),
+        ),
+      ),
+  ]
+    .filter((other) => other.id !== run.id)
+    .map((other) => ({
+      rule: other.rule,
+      lane: other.lane,
+      stage: stageOf(view, rules, other.rule, other.lane, now),
+      matter: matterOf(rules, other),
+    }));
   const definition = ruleOf(rules, run.rule);
   return {
-    id: threadId(run.rule, run.lane),
+    id: matter,
     rule: run.rule,
     lane: run.lane,
     ...(definition?.project && { project: definition.project }),
     rounds,
-    related,
+    related: related.filter(
+      (other, index, all) => all.findIndex((item) => item.rule === other.rule && item.lane === other.lane) === index,
+    ),
   };
 }
 

@@ -66,7 +66,10 @@ function recallWords(job: Job): string[] {
     const others = thread.related.map(
       (matter) => `${matter.rule}${matter.lane ? `/${matter.lane}` : ""}（${matter.stage}）`,
     );
-    lines.push(`同一对象上还有别的事在做：${others.join("、")}。它们各自的上下文不在这一轮里，别替它们下结论。`);
+    lines.push(
+      `同一事项上还有别的事在做：${others.join("、")}。它们各自的上下文不在这一轮里，别替它们下结论；` +
+        "动手前在 fact 和它们的轮次里核实，避免重复。",
+    );
   }
   return lines;
 }
@@ -245,6 +248,7 @@ export function promptFor(job: Job, contextFile: string, attachments: { name: st
 "about":"留给接着干的自己：背景，每个选项具体怎么做","key":"这件事的固定名字"}],
  "notice":[{"title":"一句话","text":"非他亲自做不可的事：要他做什么"}],
  "resolve":[{"card":12,"reason":"在哪核实了已解决或本人已决定"}],
+ "resolveMatter":"规则里写的同一件事的名称（可选，仅在这一轮确实完成了整件事时写）",
  "later":[{"key":"这次复查的固定名字","at":"带时区的时间，比如 2026-11-05T09:00:00+08:00",\
 "about":"到时候查什么、怎么算过"}]${emits}}`,
     "```",
@@ -253,6 +257,8 @@ export function promptFor(job: Job, contextFile: string, attachments: { name: st
       '确实要让他知道、但不用他做什么的 notice 才加 "fyi":true：它一样会推送，发完就结案，下一轮看不到。还没解决的事、没跑成的一轮不要加。',
     "- resolve 只结 open 里列出的卡片，要到原处核实过；一条里有几件事要全部核实才能结。" +
       "读不到依据、只是另一件事做成了，都不能算解决。还在等人的卡片不用重发，它一直开着。",
+    "- 规则写了 matter 时，这一轮确实把整件事做完、且以后不再需要旧问题，可以写 resolveMatter 为同一个值；" +
+      "中台只结同一事项、这一轮领活前就存在的卡片，别的来源和这一轮新来的不动。",
     '- 取消 waiting 里的复查：later 里写 {"key":"它的 key","cancel":true}，不写 at 和 about。',
   ].join("\n");
 }

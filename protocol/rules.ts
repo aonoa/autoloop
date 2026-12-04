@@ -37,6 +37,8 @@ const isTypes: Check = (value) => isSomeWords(value) && (value as string[]).ever
 const SUBJECT_PATTERN = /^[A-Za-z0-9#._:/@-]{1,300}\*?$/;
 const isSubjects: Check = (value) =>
   isSomeWords(value) && (value as string[]).every((subject) => SUBJECT_PATTERN.test(subject));
+const MATTER_PATTERN = /^[A-Za-z0-9#._:/@-]{1,300}$/;
+const isMatter: Check = (value) => typeof value === "string" && MATTER_PATTERN.test(value);
 const isCron: Check = (value) => typeof value === "string" && parseCron(value) !== null;
 // One word, as a client may name a session after the first word of its first message. It leads the prompt, which goes to
 // the Agent's command line as an argument: started with a subject from outside it could be read as an option or command.
@@ -94,6 +96,7 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
     ["skill", isText, NOT_EMPTY, true],
     ["prompt", isText, NOT_EMPTY, true],
     ["title", isTitle, "要是字母或数字开头、不含空白的一个词，占位符只能用 {id}、{subject}", true],
+    ["matter", isMatter, "只能写字母、数字和 # . _ : / @ -，用来标出不同来源的同一件事", true],
     ["tags", isWords, "要是文字的列表", true],
     ["group", isText, NOT_EMPTY, true],
     ["project", isText, NOT_EMPTY, true],

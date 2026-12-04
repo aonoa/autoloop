@@ -51,6 +51,8 @@ export type Result = {
   ask?: Ask[];
   notice?: Notice[];
   resolve?: { card: number; reason: string }[];
+  /** Close open cards on this matter that were already waiting before the round; the hub checks the matter, never the text. */
+  resolveMatter?: string;
   later?: Later[];
   events?: EventInput[];
 };
@@ -252,6 +254,7 @@ const text = (value: unknown, limit: number) =>
 const optional = (value: unknown, limit: number) =>
   value === undefined || (typeof value === "string" && [...value].length <= limit);
 const only = (item: object, names: string[]) => Object.keys(item).every((name) => names.includes(name));
+const isMatter = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9#._:/@-]{1,300}$/.test(value);
 const isItem = (value: unknown) => typeof value === "object" && value !== null && !Array.isArray(value);
 const items = (value: unknown, limit: number): value is Item[] =>
   value === undefined || (Array.isArray(value) && value.length <= limit && value.every(isItem));
@@ -390,6 +393,7 @@ export function parseResult(input: unknown): Result {
       "ask",
       "notice",
       "resolve",
+      "resolveMatter",
       "later",
       "events",
       "report",
@@ -417,6 +421,9 @@ export function parseResult(input: unknown): Result {
   if (!listOf(result.notice, 10, validNotice)) throw new InputError("notice 每一项要有 title 和 text，最多 10 项");
   if (!listOf(result.resolve, 50, validResolve)) {
     throw new InputError("resolve 每一项要有卡片编号和 1000 字以内的核实依据，最多 50 项");
+  }
+  if (result.resolveMatter !== undefined && !isMatter(result.resolveMatter)) {
+    throw new InputError("resolveMatter 要是规则里写的 matter，只能用字母、数字和 # . _ : / @ -");
   }
   if (!listOf(result.later, 10, validLater)) {
     throw new InputError("later 每一项要有 key，以及带时区的 at 和 about，或者 cancel: true，最多 10 项");

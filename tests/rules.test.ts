@@ -48,6 +48,18 @@ test("a task elsewhere may say which model and effort its app runs it on", () =>
   assert.deepEqual([task.model, task.effort], ["some-model", "high"]);
 });
 
+test("rules that name the same matter share it; a misspelt or malformed one is refused", () => {
+  const shared = good();
+  shared.rules[0].matter = "dispatch/group-865356035";
+  shared.rules[1].matter = "dispatch/group-865356035";
+  const parsed = parseRules(JSON.stringify(shared));
+  assert.equal(parsed.rules[0].matter, "dispatch/group-865356035");
+  assert.equal(parsed.rules[1].matter, "dispatch/group-865356035");
+  problem((r) => {
+    r.rules[0].matter = "has spaces";
+  }, /规则「意见」.*matter/);
+});
+
 test("the fixture loads, with defaults filled in", () => {
   const r = parseRules(JSON.stringify(good()));
   assert.equal(r.rules[0].tell, "needed");
