@@ -25,16 +25,22 @@
 Windows PowerShell：
 
 ```powershell
-irm https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/aonoa/autoloop/main/install.ps1 | iex
 ```
 
 macOS / Linux：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/aonoa/autoloop/main/install.sh | sh
 ```
 
-安装和 `agent-autoloop update` 都装最新的 [Release](https://github.com/KKKKhazix/agent-autoloop/releases)，那是通过了全部检查的版本。
+给另一台电脑装成只接活的工作节点：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/aonoa/autoloop/main/install.sh | sh -s -- join https://中台地址 --worker 节点名 --key 节点密钥
+```
+
+`join` 后面的地址、节点名和密钥必须和中台侧一致；不装常驻服务就再加 `--no-service`。安装和 `agent-autoloop update` 都装最新的 [Release](https://github.com/aonoa/autoloop/releases)，那是通过了全部检查的版本。
 
 装好后用你本机的 Agent 真实走一遍“提问 → 退出等回复 → 拍板 → 接着干完”：
 

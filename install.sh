@@ -2,6 +2,8 @@
 # Installs Agent 自动化中台: a clone in ~/.agent-autoloop/app, with nothing to build and nothing else to install.
 set -e
 PUBLISHED=https://github.com/KKKKhazix/agent-autoloop.git
+# The official copies that follow releases; a fork follows its own branch instead.
+OFFICIAL="$PUBLISHED https://github.com/aonoa/autoloop.git git@github.com:aonoa/autoloop.git"
 REPO="${AGENT_AUTOLOOP_REPO:-$PUBLISHED}"
 ROOT="${AGENT_AUTOLOOP_HOME:-$HOME/.agent-autoloop}"
 APP="$ROOT/app"
@@ -36,7 +38,8 @@ if [ -d "$APP/.git" ]; then
   from=$(git -C "$APP" config --get remote.origin.url || true)
 fi
 release=""
-if [ "$from" = "$PUBLISHED" ]; then
+case " $OFFICIAL " in *" $from "*) official=1 ;; *) official=0 ;; esac
+if [ "$official" = 1 ]; then
   # On a line of its own: in a pipe, not getting an answer would look like there being no releases.
   tags=$(git ls-remote --refs --tags "$PUBLISHED" 'v*')
   release=$(printf '%s\n' "$tags" | sed -n 's#.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' |

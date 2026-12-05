@@ -4,6 +4,8 @@
 import { spawnSync } from "node:child_process";
 
 const PUBLISHED = "https://github.com/KKKKhazix/agent-autoloop.git";
+/** Official addresses whose releases this copy follows. A fork follows its own branch instead. */
+const OFFICIAL = new Set([PUBLISHED, "https://github.com/aonoa/autoloop.git", "git@github.com:aonoa/autoloop.git"]);
 const RELEASE = /refs\/tags\/(v(\d+)\.(\d+)\.(\d+))$/;
 
 function git(root: string, ...args: string[]) {
@@ -14,7 +16,7 @@ function git(root: string, ...args: string[]) {
 
 function latestRelease(root: string) {
   const origin = spawnSync("git", ["-C", root, "config", "--get", "remote.origin.url"], { encoding: "utf8" });
-  if (origin.stdout?.trim() !== PUBLISHED) return null;
+  if (!OFFICIAL.has(origin.stdout?.trim() ?? "")) return null;
   const releases = git(root, "ls-remote", "--refs", "--tags", "origin", "v*")
     .split("\n")
     .flatMap((line) => {

@@ -9,13 +9,13 @@
 macOS / Linux：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/aonoa/autoloop/main/install.sh | sh
 ```
 
 Windows PowerShell：
 
 ```powershell
-irm https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/aonoa/autoloop/main/install.ps1 | iex
 ```
 
 安装器会：
@@ -31,7 +31,7 @@ irm https://raw.githubusercontent.com/KKKKhazix/agent-autoloop/main/install.ps1 
 CI、容器或临时 HOME：
 
 ```bash
-AGENT_AUTOLOOP_HOME=/tmp/autoloop sh install.sh --no-service --agent codex --port 3456
+AGENT_AUTOLOOP_HOME=/tmp/autoloop sh /path/to/agent-autoloop/install.sh --no-service --agent codex --port 3456
 ```
 
 然后手动启动：

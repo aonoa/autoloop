@@ -24,6 +24,7 @@ import { updateCode } from "../cli/update.ts";
 import { releaseOf } from "../host/version.ts";
 
 const PUBLISHED = "https://github.com/KKKKhazix/agent-autoloop.git";
+const FORK = "https://github.com/aonoa/autoloop.git";
 const script = join(import.meta.dirname, "..", "install.sh");
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "agent-autoloop-releases-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -57,6 +58,17 @@ publish("a test tag", "v2.0.0-rc1");
 publish("a non-release tag", "local-backup");
 const tip = publish("main, not released");
 
+// A fork is not the official repository: its installer and `update` follow its own branch, not the upstream releases.
+const fork = join(dir, "fork");
+mkdirSync(join(fork, "bin"), { recursive: true });
+git(fork, "init", "-q");
+writeFileSync(join(fork, "bin", "agent-autoloop.ts"), "#!/bin/sh\nexit 0\n");
+chmodSync(join(fork, "bin", "agent-autoloop.ts"), 0o755);
+git(fork, "add", "-A");
+git(fork, "commit", "-q", "-m", "fork main");
+git(fork, "remote", "add", "origin", FORK);
+const forkTip = git(fork, "rev-parse", "HEAD");
+
 let copies = 0;
 const copy = (...args: string[]) => {
   const target = join(dir, `copy-${++copies}`);
@@ -71,6 +83,14 @@ test("an update goes to the newest release, by version number, not to main", () 
   assert.deepEqual(done, { changed: true, to: "v1.10.0" });
   assert.equal(at(root), versions["v1.10.0"]);
   assert.equal(releaseOf(root), "v1.10.0");
+});
+
+test("a fork follows its own branch instead of the upstream releases", () => {
+  const root = copy(`file://${fork}`);
+  // The copy's origin is the fork; it has no release tags, so it must pull its own branch.
+  const before = at(root);
+  assert.deepEqual(updateCode(root), { changed: false, to: null });
+  assert.equal(at(root), before);
 });
 
 test("with nothing newer it says so, and nothing has changed", () => {
