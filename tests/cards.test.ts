@@ -152,6 +152,7 @@ test("a card on a project matter carries the lane a channel can name, and its an
   const asked = one<{ id: number }>("SELECT id FROM cards WHERE run_id = ?", [first.run])!;
   const seen = nextCard("napcat", at(2))!;
   assert.equal(seen.lane, "qq-group-20002/shop", "the chat can show which project is asking");
+  assert.equal(seen.run, first.run, "the chat can name the task that is asking");
   delivered("napcat", seen.id, seen.version, "napcat-card-1", at(2));
   answer(asked.id, { choice: 1, by: "me" }, at(3));
   assert.equal(

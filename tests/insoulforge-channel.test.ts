@@ -72,6 +72,12 @@ test("insoulforge: finished work and questions force a reply, progress is judged
   );
 });
 
+test("insoulforge: a card from a task names the task number in words and on the frame", () => {
+  const card = { ...base, state: "done" as const, title: "整理日志", result: "已完成", run: 42 };
+  assert.match(words(card), /任务编号：#42/);
+  assert.equal(notificationOf(card, "private:10001001").task, 42);
+});
+
 test("insoulforge: finished work and decisions tell the chat model to speak, progress may stay quiet", () => {
   assert.equal(mustRelay({ ...base, state: "done" }), true);
   assert.equal(mustRelay({ ...base, kind: "ask", state: "open" }), true);

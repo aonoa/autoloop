@@ -241,8 +241,11 @@ export function parseEvent(input: unknown): EventInput {
   }
   // An actor names who caused it, so it is held to the same shape as a subject: an identity, never prose.
   if (!/^[A-Za-z0-9#._:\/@-]*$/.test(event.actor)) throw new InputError("actor 只能用字母、数字和 # . _ : / @ -");
-  if (event.reply !== undefined && !/^qq-(private|group)-[1-9][0-9]*$/.test(event.reply)) {
-    throw new InputError("reply 只能是 qq-private-<QQ 号> 或 qq-group-<群号>");
+  if (
+    event.reply !== undefined &&
+    !/^(qq-(private|group)-[1-9][0-9]*|wechat-(private|group)-[A-Za-z0-9_@.-]{1,100})$/.test(event.reply)
+  ) {
+    throw new InputError("reply 只能是 qq-private-<QQ 号>、qq-group-<群号> 或 wechat-private-<id>、wechat-group-<id>");
   }
   return event;
 }

@@ -18,6 +18,8 @@ export type Card = {
   result: string | null;
   link: string | null;
   rule?: string;
+  /** The round that produced this card, so a chat can name the task it belongs to. */
+  run?: number | null;
   /** The matter this card belongs to, when the rule splits work by subject; a chat can show which project is asking. */
   lane?: string;
   /** A source conversation the card belongs to, e.g. `qq-private-10001` or `qq-group-20002`; a channel decides whether it

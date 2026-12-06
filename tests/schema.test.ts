@@ -44,6 +44,8 @@ test("wire schemas agree with event and receipt boundaries", () => {
     { id: "one", type: "bad type" },
     { id: "one", type: "app.changed", reply: "qq-private-10001" },
     { id: "one", type: "app.changed", reply: "qq-group-20002" },
+    { id: "one", type: "app.changed", reply: "wechat-private-wxid_alice" },
+    { id: "one", type: "app.changed", reply: "wechat-group-1000000009" },
     { id: "one", type: "app.changed", reply: "qq-group-not-a-number" },
     { id: "one", type: "app.changed", reply: "qq-private-not-a-number" },
     { id: "one", type: "app.changed", reply: "https://evil.test" },

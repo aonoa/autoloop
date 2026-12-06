@@ -84,6 +84,7 @@ export function words(card: Card) {
   const labelled = [
     headline(card),
     task ? `任务：${task}` : "",
+    card.run ? `任务编号：#${card.run}` : "",
     lane ? `项目：${lane}` : "",
     rule ? `规则：${rule}` : "",
     detail && detail !== task ? detail : "",
@@ -115,7 +116,13 @@ function frame(card: Card, target: string, body: string, part?: { index: number;
         "前面的段已经发过，不要重复，也不要把这一段概括掉；转述时保留任务名、结果和需要决定的事项，不要改写成闲聊。"
       : "这是已完成的任务或需要用户决定的问题，必须转告用户；转述时保留任务名、结果和需要决定的事项，不要改写成闲聊。";
   const text = `${head}\n\n${body}\n\n[系统通知] 会话：${target}。这是 Agent Autoloop 的回投，不是用户新消息。${relay}`;
-  return { type: "notify", target_session: target, text, mode: modeOf(card) } as const;
+  return {
+    type: "notify",
+    target_session: target,
+    text,
+    mode: modeOf(card),
+    ...(card.run && { task: card.run }),
+  } as const;
 }
 
 export function notificationOf(card: Card, target: string) {

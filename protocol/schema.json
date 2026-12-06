@@ -45,7 +45,7 @@
         "reply": {
           "type": "string",
           "maxLength": 100,
-          "pattern": "^qq-(private|group)-[1-9][0-9]*$"
+          "pattern": "^(qq-(private|group)-[1-9][0-9]*|wechat-(private|group)-[A-Za-z0-9_@.-]{1,100})$"
         },
         "attachments": {
           "type": "array",
