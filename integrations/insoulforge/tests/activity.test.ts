@@ -11,6 +11,7 @@ import {
   eventOf,
   instructions,
   laneOf,
+  platformOf,
   parseConfig,
   permittedSender,
   permittedOperators,
@@ -54,6 +55,22 @@ test("the configured operator is the actor, never the group id supplied as targe
     () => parseConfig({ ...JSON.parse(JSON.stringify(config)), allow: { ...config.allow, senders: ["群主"] } }),
     /allow\.senders/,
   );
+});
+
+test("a WeChat Activity uses its own event type and lane, while QQ stays the default", () => {
+  const wechat = parseConfig({
+    ...JSON.parse(JSON.stringify(config)),
+    platform: "wechat",
+  });
+  assert.equal(platformOf(config), "qq");
+  assert.equal(platformOf(wechat), "wechat");
+  const event = eventOf("group:20002002", "shop", "修一下", "10001001", "fixed", undefined, "wechat");
+  assert.deepEqual(
+    [event.type, event.subject, event.reply],
+    ["wechat.task", "wechat-group-20002002/shop", "wechat-group-20002002"],
+  );
+  assert.equal(laneOf("private:10001001", "shop", "wechat"), "wechat-private-10001001/shop");
+  assert.equal(eventOf("private:10001001", "shop", "hi", "10001001").type, "qq.task");
 });
 
 test("every submit needs the injected sender; a private chat must match its target", () => {

@@ -169,6 +169,8 @@ NapCat 直连通道用 HTTP 发送，用 WebSocket 收回消息。QQ 普通消�
 
 完整部署步骤见 [`integrations/insoulforge/README.md`](../integrations/insoulforge/README.md)。
 
+微信也能复用同一套 Activity 和回投通道：给微信那份 Activity 配置加 `"platform": "wechat"`，它会产出 `wechat.task` 和 `wechat-private-<id>` / `wechat-group-<id>` 的 lane；QQ 不写 `platform` 时仍是 `qq.task` 和 `qq-*`。两端各跑一个 Activity 进程、各配一个回投通道，互不共用 Activity 名称。示例见 [`integrations/insoulforge/config.wechat.example.json`](../integrations/insoulforge/config.wechat.example.json)。
+
 ### QQ 任务来源（`qq-source`，可选直连）
 
 `qq-source` 也是一个通道配置项，但它的职责是**收任务**，不是发卡片。它连 NapCat 的正向 WebSocket，把允许名单里的私聊文字、以及允许群里指定成员的文字变成 `qq.task` 事件；结果仍由同一份配置里的 `napcat` 通道发回原会话。
@@ -211,6 +213,8 @@ NapCat 直连通道用 HTTP 发送，用 WebSocket 收回消息。QQ 普通消�
 NapCat 通道的 `user` 是**兜底收件人**，只用于没有来源会话的卡片（例如非 QQ 来源的任务、中台自己的告警）。带 `reply` 的卡片发回原会话：`qq-private-<QQ号>` 回私聊，`qq-group-<群号>` 回群。同一个 NapCat 通道可以同时服务私聊和群，不需要配多个通道。
 
 群卡片由 `rules.json` 里该通道的 `answerers` 决定谁能回答；私聊卡片只有收到它的人能回答。单独一个 `#N` 保留为卡片回答。规则必须同时匹配 `qq.task` 和 `card.answered`，否则回答后不会继续。完整示例见 [`examples/qq-private/`](../examples/qq-private/README.md)。
+
+一个机器人服务多个成员时，让每人用自己的 QQ 私聊它，并按 `qq-private-<QQ号>` 给每人一条规则；私聊卡片只会回到本人。示例见 [`examples/qq-team/`](../examples/qq-team/README.md)。这不是按人查看同一个群里的项目：群消息对所有成员可见，私密项目应走私聊。
 
 #### 同一个群里的多个项目
 

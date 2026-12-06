@@ -11,6 +11,8 @@ import { open } from "./ws.ts";
 
 export type Project = { description: string; rule: string };
 export type Config = {
+  /** Which chat platform this Activity serves. Defaults to QQ for old configs. */
+  platform?: "qq" | "wechat";
   activity: {
     url: string;
     token: string;
@@ -21,6 +23,8 @@ export type Config = {
   allow: { private: string[]; groups: string[]; actor: string; senders: string[] };
   projects: Record<string, Project>;
 };
+
+export const platformOf = (config: Config): "qq" | "wechat" => config.platform ?? "qq";
 
 type Attachment = {
   image_id: string;
@@ -160,6 +164,7 @@ export function parseConfig(raw: unknown): Config {
         value.activity.name.trim() && { name: value.activity.name.trim() }),
       statusEveryMs: Number.isInteger(value.activity.statusEveryMs) ? value.activity.statusEveryMs : undefined,
     },
+    platform: value.platform === "wechat" ? "wechat" : "qq",
     hub: {
       url: url(value.hub?.url, "hub.url", ["http:", "https:"]),
       sourceKey: text(value.hub, "sourceKey"),
@@ -238,16 +243,16 @@ export function targetMatchesSession(target: string, context: unknown): boolean 
 }
 
 /** A stable lane name: the same project and conversation share one thread, different projects never do. */
-export function laneOf(target: string, project: string) {
-  return `qq-${target.replace(":", "-")}/${project}`;
+export function laneOf(target: string, project: string, platform: "qq" | "wechat" = "qq") {
+  return `${platform}-${target.replace(":", "-")}/${project}`;
 }
 
-export function subjectOf(target: string, project: string) {
-  return laneOf(target, project).replace(":", "-");
+export function subjectOf(target: string, project: string, platform: "qq" | "wechat" = "qq") {
+  return laneOf(target, project, platform).replace(":", "-");
 }
 
-export function replyOf(target: string) {
-  return `qq-${target.replace(":", "-")}`;
+export function replyOf(target: string, platform: "qq" | "wechat" = "qq") {
+  return `${platform}-${target.replace(":", "-")}`;
 }
 
 /**
@@ -262,18 +267,19 @@ export function eventOf(
   actor: string,
   id: string = randomUUID(),
   attachments?: EventAttachment[],
+  platform: "qq" | "wechat" = "qq",
 ) {
   const detail = text.slice(0, MAX_TEXT);
   if (!detail.trim()) throw new Error("任务不能为空");
   if (!actor) throw new Error("allow.actor 不能为空");
   return {
     id: `insoulforge:${id}`,
-    type: "qq.task",
-    subject: project ? subjectOf(target, project) : replyOf(target),
+    type: `${platform}.task`,
+    subject: project ? subjectOf(target, project, platform) : replyOf(target, platform),
     summary: detail.slice(0, 200),
     detail,
     actor,
-    reply: replyOf(target),
+    reply: replyOf(target, platform),
     ...(attachments?.length && { attachments }),
   };
 }
@@ -294,9 +300,9 @@ function laneProject(lane: unknown) {
   return typeof lane === "string" && lane.includes("/") ? (lane.split("/").at(-1) ?? "") : "";
 }
 
-function laneMatch(lane: unknown, target: string, project?: string) {
+function laneMatch(lane: unknown, target: string, project?: string, platform: "qq" | "wechat" = "qq") {
   if (typeof lane !== "string") return false;
-  const conversation = `qq-${target.replace(":", "-")}`;
+  const conversation = `${platform}-${target.replace(":", "-")}`;
   if (lane !== conversation && !lane.startsWith(`${conversation}/`)) return false;
   return !project || laneProject(lane) === project;
 }
@@ -306,20 +312,29 @@ export function statusOf(state: any, config: Config, target?: string, project?: 
   const allowedLanes = new Set<string>();
   for (const privateId of config.allow.private)
     for (const name of ["", ...Object.keys(config.projects)])
-      allowedLanes.add(name ? laneOf(`private:${privateId}`, name) : replyOf(`private:${privateId}`));
+      allowedLanes.add(
+        name
+          ? laneOf(`private:${privateId}`, name, platformOf(config))
+          : replyOf(`private:${privateId}`, platformOf(config)),
+      );
   for (const groupId of config.allow.groups)
     for (const name of ["", ...Object.keys(config.projects)])
-      allowedLanes.add(name ? laneOf(`group:${groupId}`, name) : replyOf(`group:${groupId}`));
+      allowedLanes.add(
+        name ? laneOf(`group:${groupId}`, name, platformOf(config)) : replyOf(`group:${groupId}`, platformOf(config)),
+      );
   const visible = (lane: unknown) => typeof lane === "string" && allowedLanes.has(lane);
   const cards = (Array.isArray(state?.cards) ? state.cards : []).filter(
     (card: any) =>
       visible(card.lane) &&
-      (!target || laneMatch(card.lane, target, project)) &&
+      (!target || laneMatch(card.lane, target, project, platformOf(config))) &&
       (!project || laneProject(card.lane) === project),
   );
   const runs = (Array.isArray(state?.runs) ? state.runs : []).filter((run: any) => {
     const lanes = [run.lane, ...(Array.isArray(run.events) ? run.events.map((event: any) => event.subject) : [])];
-    return lanes.some((lane) => visible(lane)) && (!target || lanes.some((lane) => laneMatch(lane, target, project)));
+    return (
+      lanes.some((lane) => visible(lane)) &&
+      (!target || lanes.some((lane) => laneMatch(lane, target, project, platformOf(config))))
+    );
   });
   const active = runs.filter((run: any) => ["queued", "claimed"].includes(run.state));
   const done = runs.filter((run: any) => run.state === "done").slice(0, MAX_RECENT);
@@ -506,7 +521,8 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
       } catch (error) {
         return fail(`附件没有交上：${(error as Error).message}`);
       }
-      const event = eventOf(target, project, input.text, sender, undefined, attachments);
+      const platform = platformOf(current);
+      const event = eventOf(target, project, input.text, sender, undefined, attachments, platform);
       try {
         const ack: any = await hub.submit(event as unknown as Record<string, unknown>);
         const routed: string[] = Array.isArray(ack?.routed) ? ack.routed : [];
@@ -582,7 +598,7 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
         return fail(`查不到卡片：${(error as Error).message}`);
       }
       const found = (Array.isArray(state?.cards) ? state.cards : []).find(
-        (one: any) => one.id === card && laneMatch(one.lane, target, input.project),
+        (one: any) => one.id === card && laneMatch(one.lane, target, input.project, platformOf(current)),
       );
       if (!found) return fail("这不是当前会话里等待回答的卡片；先用 status 确认");
       const hasChoice = input.choice !== undefined;

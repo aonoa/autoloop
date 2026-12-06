@@ -50,6 +50,8 @@ after(() => {
 test("insoulforge: a card goes back to its originating QQ conversation, or the configured fallback", () => {
   assert.equal(targetOf({ ...base, reply: "qq-private-10001001" }), "private:10001001");
   assert.equal(targetOf({ ...base, reply: "qq-group-20002002" }), "group:20002002");
+  assert.equal(targetOf({ ...base, reply: "wechat-private-wxid_alice" }), "private:wxid_alice");
+  assert.equal(targetOf({ ...base, reply: "wechat-group-123456" }), "group:123456");
   assert.equal(targetOf(base, "private:10001001"), "private:10001001");
   assert.equal(targetOf(base), null, "without a fallback a source-less card cannot be delivered");
   assert.equal(targetOf({ ...base, reply: "qq-private-01" }, "private:10001001"), "private:10001001");

@@ -35,8 +35,11 @@ const REGISTER = (name: string) =>
 
 /** The conversation a card belongs to, from the source's reply identifier, else the configured private fallback. */
 export function targetOf(card: Card, fallback: string | null = null): string | null {
-  const match = /^qq-(private|group)-([1-9][0-9]*)$/.exec(card.reply ?? "");
-  return match ? `${match[1]}:${match[2]}` : fallback;
+  const reply = card.reply ?? "";
+  const qq = /^qq-(private|group)-([1-9][0-9]*)$/.exec(reply);
+  if (qq) return `${qq[1]}:${qq[2]}`;
+  const wechat = /^wechat-(private|group)-([A-Za-z0-9_@.-]{1,100})$/.exec(reply);
+  return wechat ? `${wechat[1]}:${wechat[2]}` : fallback;
 }
 
 /** A stable marker the chat router can match without guessing from prose. */
