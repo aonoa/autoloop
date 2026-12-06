@@ -40,6 +40,7 @@ const isSubjects: Check = (value) =>
 const MATTER_PATTERN = /^[A-Za-z0-9#._:/@-]{1,300}$/;
 const isMatter: Check = (value) => typeof value === "string" && MATTER_PATTERN.test(value);
 const isActors: Check = isWords;
+const isSources: Check = (value) => isSomeWords(value) && (value as string[]).every((source) => source !== SCHEDULE);
 const isCron: Check = (value) => typeof value === "string" && parseCron(value) !== null;
 // One word, as a client may name a session after the first word of its first message. It leads the prompt, which goes to
 // the Agent's command line as an argument: started with a subject from outside it could be read as an option or command.
@@ -177,13 +178,19 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
     ["emits", isObject, "要是一个对象", true],
     ["channels", isSomeWords, "要是通道编号的列表", true],
   ]);
-  if (isObject(when) && "source" in when) {
+  if (isObject(when) && ("source" in when || "sources" in when)) {
+    if ("source" in when && "sources" in when) issues.push(`${where}的 when 不能同时写 source 和 sources`);
     checkFields(issues, `${where}的 when `, when, [
-      ["source", isKeyOf(rules.sources), `不是已登记的来源：${when.source}`],
+      ["source", isKeyOf(rules.sources), `不是已登记的来源：${(when as { source?: string }).source}`, true],
+      ["sources", isSources, "要是已登记来源的列表", true],
       ["types", isTypes, "要是事件类型的列表，可以用 x.* 或 *"],
       ["subjects", isSubjects, "要是 subject 的列表，可以用前缀加 *", true],
       ["actors", isActors, "要是身份列表，每一项对应来源里的 actor", true],
     ]);
+    if (!("source" in when) && !("sources" in when)) issues.push(`${where}的 when 缺少 source 或 sources`);
+    for (const source of (when.sources as string[] | undefined) ?? []) {
+      if (!Object.hasOwn(rules.sources, source)) issues.push(`${where}的 sources 不是已登记的来源：${source}`);
+    }
   } else if (isObject(when)) {
     if (isCron(when.cron) && nextRun(parseCron(when.cron as string)!, now, rules.timezone) === null) {
       issues.push(`${where}的定时永远不会到来：${when.cron}`);
@@ -317,7 +324,13 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
       ["answerers", isWords, "要是文字的列表", true],
       ["links", (value) => typeof value === "boolean", "要是 true 或 false", true],
       ["style", (value) => STYLES.includes(value as string), `只能是 ${STYLES.join("、")}`, true],
+      ["sources", isSources, "要是已登记来源的列表", true],
     ]);
+    if (isObject(channel)) {
+      for (const source of (channel.sources as string[] | undefined) ?? []) {
+        if (!Object.hasOwn(rules.sources, source)) issues.push(`通道 ${id} 的 sources 不是已登记的来源：${source}`);
+      }
+    }
   }
   for (const channel of rules.defaultChannels ?? []) {
     if (!Object.hasOwn(rules.channels, channel))

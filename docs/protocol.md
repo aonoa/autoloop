@@ -70,7 +70,7 @@
   "rules": [
     {
       "name": "处理告警",
-      "when": { "source": "shop", "types": ["alert.*"] }, // 或 { "cron": "0 9 * * *" }
+      "when": { "sources": ["shop", "shop-standby"], "types": ["alert.*"] }, // 旧写法 source 仍可用；或 { "cron": "0 9 * * *" }
       "to": "claude",
       "cwd": "~/code/shop",
       "skill": "run-ops",

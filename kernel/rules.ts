@@ -50,16 +50,32 @@ export type Agent = AgentOptions & { name: string; worker: string; use: string; 
  * `async` for a review or an issue where a full write-up is the point. Absent means no rule is given.
  */
 export type ChannelStyle = "im" | "async";
-export type Channel = { name: string; answerers?: string[]; links?: boolean; style?: ChannelStyle };
+export type Channel = {
+  name: string;
+  answerers?: string[];
+  links?: boolean;
+  style?: ChannelStyle;
+  /** Sources whose cards this channel carries. Absent means it is not tied to a source. */
+  sources?: string[];
+};
 export type Tell = "always" | "needed" | "never";
 type EventFilter = {
+  /** One source, kept for old rules. New rules may use `sources`. */
   source: string;
+  /** Every source this rule takes. When both are present, `sources` wins. */
+  sources?: string[];
   types: string[];
   /** Optional lane prefixes. A rule that names them only takes events whose subject matches one; absent means any. */
   subjects?: string[];
   /** Optional sender identities. A rule that names them only takes events from one of these actors; absent means any. */
   actors?: string[];
 };
+export const ruleSources = (rule: Rule): string[] =>
+  "source" in rule.when || "sources" in rule.when
+    ? ((rule.when as { source?: string; sources?: string[] }).sources ?? [
+        (rule.when as { source?: string }).source ?? "",
+      ])
+    : [];
 type When = EventFilter | { cron: string };
 type RuleWords = { skill?: string; prompt?: string };
 /** A session's name for clients that take it from the first line: {subject} and {id} filled in by the worker. */
@@ -171,6 +187,13 @@ export function projectsOfMember(rules: Rules, member: string): Set<string> {
 }
 export const projectVisible = (rules: Rules, member: string, project?: string) =>
   !project || projectsOfMember(rules, member).has(project);
+/** The channels that carry a source's cards, so a rule shared by several sources needs no per-source list. */
+export function channelsForSource(rules: Rules, source?: string | null): string[] {
+  if (!source) return [];
+  return Object.entries(rules.channels)
+    .filter(([, channel]) => channel.sources?.includes(source))
+    .map(([id]) => id);
+}
 /** The workers a member may place work on: the ones it owns and the ones shared with it. The owner sees every worker. */
 export function workersOfMember(rules: Rules, member: string): Set<string> {
   const visible = new Set<string>();
@@ -181,7 +204,8 @@ export function workersOfMember(rules: Rules, member: string): Set<string> {
 }
 export const workerVisible = (rules: Rules, member: string, worker?: string) =>
   !worker || workersOfMember(rules, member).has(worker);
-export const eventRule = (rule: Rule): rule is Rule & { when: EventFilter } => "source" in rule.when;
+export const eventRule = (rule: Rule): rule is Rule & { when: EventFilter } =>
+  "source" in rule.when || "sources" in rule.when;
 export const cronOf = (rule: Rule) => (rule.when as { cron: string }).cron;
 
 /** The rule a run, card or timer names: a rule's own, or a task elsewhere's, which only your answers to it start. */

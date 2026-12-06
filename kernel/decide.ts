@@ -30,10 +30,12 @@ import {
 import {
   admit,
   actorMatches,
+  channelsForSource,
   cronOf,
   DISPATCH_RULE,
   eventRule,
   ruleOf,
+  ruleSources,
   SCHEDULE,
   subjectMatches,
   typeMatches,
@@ -332,7 +334,7 @@ function ingest(draft: Draft, source: string, given: unknown, sent = false, orig
   const tooDeep = event.hops > MAX_HOPS;
   const takes = (rule: Rule) =>
     eventRule(rule) &&
-    rule.when.source === source &&
+    ruleSources(rule).includes(source) &&
     typeMatches(rule.when.types, event.type) &&
     subjectMatches(rule.when.subjects, event.subject) &&
     actorMatches(rule.when.actors, event.actor ?? "");
@@ -583,7 +585,7 @@ function byAlias(draft: Draft, event: Row) {
     (rule) =>
       rule.project &&
       eventRule(rule) &&
-      rule.when.source === event.source &&
+      ruleSources(rule).includes(event.source) &&
       typeMatches(rule.when.types, event.type) &&
       [...(rule.when.subjects ?? []), ...(rule.aliases ?? [])].some((pattern) =>
         subjectMatches([pattern], event.subject),
@@ -609,7 +611,10 @@ function sourceAdmitsActor(draft: Draft, event: Row) {
 function projectRule(draft: Draft, project: string, source: string, type: string) {
   return draft.rules.rules.find(
     (rule) =>
-      rule.project === project && eventRule(rule) && rule.when.source === source && typeMatches(rule.when.types, type),
+      rule.project === project &&
+      eventRule(rule) &&
+      ruleSources(rule).includes(source) &&
+      typeMatches(rule.when.types, type),
   );
 }
 
@@ -719,7 +724,7 @@ function projectChoices(draft: Draft, event: Row) {
       (rule) =>
         rule.project &&
         eventRule(rule) &&
-        rule.when.source === event.source &&
+        ruleSources(rule).includes(event.source) &&
         typeMatches(rule.when.types, event.type) &&
         routeAdmission(draft, event, rule).state === "accept",
     )
@@ -1688,7 +1693,10 @@ function answer(draft: Draft, id: number, given: Row) {
 function nextCard(draft: Draft, channel: string) {
   const { now } = draft;
   for (const card of draft.view.deliveryCandidates(channel, now)) {
-    const reach = (card.rule ? ruleNamed(draft, card.rule)?.channels : undefined) ?? draft.rules.defaultChannels;
+    const bySource = channelsForSource(draft.rules, card.source);
+    const reach =
+      (card.rule ? ruleNamed(draft, card.rule)?.channels : undefined) ??
+      (bySource.length ? bySource : draft.rules.defaultChannels);
     if (reach && !reach.includes(channel)) continue;
     const key = `${card.id}:${channel}`;
     const delivery = draft.view.get("deliveries", key) ?? NOT_DELIVERED;
@@ -1871,7 +1879,7 @@ const CONTROL = {
       throw new InputError(`说明要是 ${PAUSE_REASON} 字以内的文字`);
     }
     if (pauseOf(draft.view, rule, draft.now)) throw new Conflict(`规则「${name}」暂停中，先恢复再手动运行`);
-    const source = eventRule(rule) ? rule.when.source : SCHEDULE;
+    const source = eventRule(rule) ? (ruleSources(rule)[0] ?? "") : SCHEDULE;
     // The same checks as any event: its subject becomes the lane and goes into the prompt.
     const event = parseEvent({
       id: `manual:${draft.seq}`,

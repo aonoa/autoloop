@@ -1,7 +1,7 @@
 // Reading the view: what the decisions and the doors ask of it, and the shapes they hand out.
 import { credential, type Environment } from "./credentials.ts";
 import { rows, type Fact, type Row, type View } from "./evolve.ts";
-import { DISPATCH_NAME, eventRule, ruleOf, typeMatches, type Rule, type Rules } from "./rules.ts";
+import { DISPATCH_NAME, eventRule, ruleOf, ruleSources, typeMatches, type Rule, type Rules } from "./rules.ts";
 import { stageOf, stagesOf } from "./stage.ts";
 import type { Job } from "../protocol/job.ts";
 
@@ -409,7 +409,7 @@ export function dispatchSnapshot(view: View, rules: Rules, source: string, type:
   const projects = rules.rules
     .filter(
       (rule): rule is Rule & { project: string; when: { source: string; types: string[]; subjects?: string[] } } =>
-        !!rule.project && eventRule(rule) && rule.when.source === source && typeMatches(rule.when.types, type),
+        !!rule.project && eventRule(rule) && ruleSources(rule).includes(source) && typeMatches(rule.when.types, type),
     )
     .map((rule) => {
       const agent = rules.agents[rule.to];

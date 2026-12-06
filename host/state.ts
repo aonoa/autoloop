@@ -5,7 +5,7 @@ import { describeCron, dayStart, nextRun, parseCron } from "../kernel/cron.ts";
 import { SEEN_EVERY } from "../kernel/due.ts";
 import { iso, type Row, type View } from "../kernel/evolve.ts";
 import type { cardView } from "../kernel/query.ts";
-import { cronOf, eventRule, projectsOfMember, SCHEDULE, type Rules } from "../kernel/rules.ts";
+import { cronOf, eventRule, projectsOfMember, ruleSources, SCHEDULE, type Rules } from "../kernel/rules.ts";
 import { stagesOf } from "../kernel/stage.ts";
 
 /** The columns of the read-only SQL views over the projections, which the queries here read. */
@@ -300,7 +300,8 @@ export function stateOf(
       ...(rule.project && { project: rule.project }),
       tags: rule.tags ?? [],
       agent: rule.to,
-      source: eventRule(rule) ? rule.when.source : SCHEDULE,
+      source: eventRule(rule) ? (ruleSources(rule)[0] ?? "") : SCHEDULE,
+      sources: eventRule(rule) ? ruleSources(rule) : [SCHEDULE],
       types: eventRule(rule) ? rule.when.types : [],
       every: eventRule(rule) ? null : describeCron(cronOf(rule)),
       next: eventRule(rule) ? null : iso(nextRun(parseCron(cronOf(rule))!, now, rules.timezone)!),
