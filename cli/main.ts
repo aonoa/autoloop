@@ -830,6 +830,7 @@ async function doctor() {
   } catch (error) {
     say(false, `连不上中台 ${config.url}：${(error as any).cause?.code ?? (error as Error).message}`);
   }
+  checkActivityHubs(config.url, say);
   if (config.owner) {
     try {
       const state = await ownerClient(config).state();
@@ -866,6 +867,36 @@ async function doctor() {
     }
   }
   if (bad) process.exit(1);
+}
+
+/** Every Activity config on this machine must point at the same hub the local client uses. */
+function checkActivityHubs(hub: string, say: (ok: boolean, words: string) => void) {
+  const candidates = [
+    process.env.AGENT_AUTOLOOP_ACTIVITY_CONFIG,
+    process.env.INSOULFORGE_ACTIVITY_CONFIG,
+    path.join(homedir(), ".insoulforge", "activity.json"),
+    path.join(homedir(), ".insoulforge", "activity-wechat.json"),
+  ].filter((one): one is string => !!one);
+  const targetHub = hub.replace(/\/$/, "");
+  const seen = new Set<string>();
+  for (const file of candidates) {
+    const absolute = path.resolve(file);
+    if (seen.has(absolute) || !existsSync(absolute)) continue;
+    seen.add(absolute);
+    try {
+      const activity = JSON.parse(readFileSync(absolute, "utf8"));
+      const target = typeof activity?.hub?.url === "string" ? activity.hub.url.replace(/\/$/, "") : "";
+      if (!target) {
+        say(false, `Activity ${absolute} 没写 hub.url`);
+      } else if (target !== targetHub) {
+        say(false, `Activity ${absolute} 指向 ${target}，本机中台是 ${hub}`);
+      } else {
+        say(true, `Activity ${absolute} 指向当前中台`);
+      }
+    } catch (error) {
+      say(false, `Activity ${absolute} 读不出来：${(error as Error).message}`);
+    }
+  }
 }
 
 /** Only reads the file: checking a draft must not open the hub's database or load the draft into it. */
