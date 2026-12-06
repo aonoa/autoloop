@@ -131,7 +131,10 @@ export type Member = {
   name: string;
   /** `admin` may act like the owner; absent means an ordinary member. */
   role?: "admin";
-  worker: string;
+  /** The member's own worker. Absent means the member has no device and may only use shared projects. */
+  worker?: string;
+  /** The event source this member's own projects take. Absent is inferred from `actors`. */
+  source?: string;
   /** Identities this member uses in a shared source, such as a QQ number. */
   actors?: string[];
   /** Where this member may create projects on their own worker. */
@@ -183,7 +186,11 @@ export const actorMatches = (patterns: string[] | undefined, actor: string) =>
   !patterns?.length || patterns.includes(actor);
 /** The projects a member may see: the ones it owns and the ones shared with it. The owner sees every project. */
 export function projectsOfMember(rules: Rules, member: string): Set<string> {
-  if (rules.members?.[member]?.role === "admin") return new Set(Object.keys(rules.projectAccess ?? {}));
+  if (rules.members?.[member]?.role === "admin")
+    return new Set([
+      ...Object.keys(rules.projectAccess ?? {}),
+      ...rules.rules.map((rule) => rule.project).filter((project): project is string => !!project),
+    ]);
   const visible = new Set<string>();
   for (const [project, access] of Object.entries(rules.projectAccess ?? {})) {
     if (access.owner === member || access.members?.includes(member)) visible.add(project);
@@ -201,7 +208,11 @@ export function channelsForSource(rules: Rules, source?: string | null): string[
 }
 /** The workers a member may place work on: the ones it owns and the ones shared with it. The owner sees every worker. */
 export function workersOfMember(rules: Rules, member: string): Set<string> {
-  if (rules.members?.[member]?.role === "admin") return new Set(Object.keys(rules.workerAccess ?? {}));
+  if (rules.members?.[member]?.role === "admin")
+    return new Set([
+      ...Object.keys(rules.workerAccess ?? {}),
+      ...Object.values(rules.agents).map((agent) => agent.worker),
+    ]);
   const visible = new Set<string>();
   for (const [worker, access] of Object.entries(rules.workerAccess ?? {})) {
     if (access.owner === member || access.members?.includes(member)) visible.add(worker);
@@ -210,6 +221,9 @@ export function workersOfMember(rules: Rules, member: string): Set<string> {
 }
 export const workerVisible = (rules: Rules, member: string, worker?: string) =>
   !worker || workersOfMember(rules, member).has(worker);
+/** Whether the member owns this device outright, which is what lets it create and remove projects there. */
+export const workerOwned = (rules: Rules, member: string, worker?: string) =>
+  !!worker && (rules.members?.[member]?.role === "admin" || rules.workerAccess?.[worker]?.owner === member);
 export const eventRule = (rule: Rule): rule is Rule & { when: EventFilter } =>
   "source" in rule.when || "sources" in rule.when;
 export const cronOf = (rule: Rule) => (rule.when as { cron: string }).cron;

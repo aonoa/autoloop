@@ -76,17 +76,22 @@ function checkMembers(issues: string[], rules: Rules) {
     checkFields(issues, `成员「${id}」`, member, [
       ["name", isText, NOT_EMPTY],
       ["role", (value) => value === "admin", '只能是 "admin"', true],
-      ["worker", isId, ID_WORDS],
+      ["worker", isId, ID_WORDS, true],
+      ["source", isId, ID_WORDS, true],
       ["actors", isWords, "要是身份的列表", true],
       ["root", isFolder, FOLDER, true],
       ["agent", isText, NOT_EMPTY, true],
     ]);
     if (!isObject(member)) continue;
+    if (member.source !== undefined && !Object.hasOwn(rules.sources, member.source)) {
+      issues.push(`成员「${id}」的 source 不是已登记的来源：${member.source}`);
+    }
     if (member.agent !== undefined && !Object.hasOwn(rules.agents, member.agent)) {
       issues.push(`成员「${id}」的 agent 不是已登记的 Agent：${member.agent}`);
     }
     if (
       member.agent !== undefined &&
+      member.worker !== undefined &&
       isObject(rules.agents[member.agent]) &&
       rules.agents[member.agent].worker !== member.worker
     ) {

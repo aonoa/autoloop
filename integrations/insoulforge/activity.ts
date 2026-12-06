@@ -209,10 +209,10 @@ export function senderOf(target: string, context: unknown, config: Config): stri
     const id = target.slice("private:".length);
     if (sender !== undefined && sender !== id) throw new Error("调用方身份与会话不一致");
   }
-  if (sender === undefined && config.allow.senders.length) {
-    throw new Error(
-      target.startsWith("private:") ? "私聊请求缺少可信发送人身份，已拒绝" : "群聊请求缺少可信发送人身份，已拒绝",
-    );
+  // A private target is already one person: the platform gave us their conversation id, and the model cannot pick it.
+  // A group target proves nothing about the person who spoke, so it still needs the injected sender.
+  if (sender === undefined && target.startsWith("group:") && config.allow.senders.length) {
+    throw new Error("群聊请求缺少可信发送人身份，已拒绝");
   }
   return sender ?? (target.startsWith("private:") ? target.slice("private:".length) : config.allow.actor);
 }

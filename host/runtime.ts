@@ -7,8 +7,15 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { HOME, RULES_FILE } from "./home.ts";
 import { privateDirectory } from "./files.ts";
 import { ruleHistory, skippedOf, stateOf as state, viewStatements } from "./state.ts";
-import { addProject, listProjects, removeProject, validateProject } from "./projects.ts";
-import { projectsOfMember } from "../kernel/rules.ts";
+import {
+  addProject,
+  listProjects,
+  memberCwd,
+  removeProject,
+  validateMemberProject,
+  validateProject,
+} from "./projects.ts";
+import { projectsOfMember, workerOwned } from "../kernel/rules.ts";
 import { cardHash, digest, whose as keyHolder } from "../kernel/credentials.ts";
 import { decide } from "../kernel/decide.ts";
 import { InputError, NotFound } from "../kernel/errors.ts";
@@ -235,27 +242,48 @@ export function project(action: "add" | "remove" | "list", input?: unknown, view
     if (action === "remove") {
       if (viewer) {
         const access = current.projectAccess?.[String(input)];
-        if (!access || access.owner !== viewer) throw new InputError(`项目「${String(input)}」不是你的`);
+        const rule = current.rules.find((rule) => rule.project === String(input));
+        const worker = rule ? current.agents[rule.to]?.worker : undefined;
+        if (!access || (access.owner !== viewer && !workerOwned(current, viewer, worker))) {
+          throw new InputError(`项目「${String(input)}」不是你的`);
+        }
       }
+      const names = new Set(current.rules.filter((rule) => rule.project === String(input)).map((rule) => rule.name));
+      const running = rows(getView(), "runs").some(
+        (run) => names.has(run.rule) && ["queued", "claimed", "unknown"].includes(run.state),
+      );
+      if (running) throw new InputError(`项目「${String(input)}」还有排队或运行中的任务，等它结束再删`);
+      const waiting = rows(getView(), "cards", { state: "open" }).some((card) => names.has(card.rule));
+      if (waiting) throw new InputError(`项目「${String(input)}」还有未结卡片，先结案再删`);
       const result = removeProject(input, RULES_FILE);
       // Removing a rule is a configuration change too; make the next read and the next claim use it immediately.
       reloadRules(RULES_FILE);
       return result;
     }
-    const parsed = validateProject(input);
     if (viewer) {
       const member = current.members?.[viewer];
       if (!member) throw new InputError(`没有成员：${viewer}`);
-      const requested = (input as { worker?: string } | null)?.worker;
-      if (requested && requested !== member.worker) throw new InputError("成员只能在自己的节点上建项目");
-      parsed.worker = member.worker;
-      if (!parsed.agent) {
-        const agent =
-          member.agent ?? Object.entries(current.agents).find(([, agent]) => agent.worker === member.worker)?.[0];
-        if (!agent) throw new InputError(`节点 ${member.worker} 上没有可用的 Agent`);
-        parsed.agent = agent;
+      if (!member.worker) throw new InputError("你没有自己的节点，不能新建项目");
+      if (!workerOwned(current, viewer, member.worker)) {
+        throw new InputError(`节点 ${member.worker} 没有共享给你`);
       }
+      const mine = validateMemberProject(input);
+      const source = member.source ?? defaultSource(current, member.actors);
+      const agent = mine.agent ?? member.agent ?? agentsOn(current, member.worker)[0];
+      if (!agent) throw new InputError(`节点 ${member.worker} 上没有可用的 Agent`);
+      const parsed = {
+        project: mine.project,
+        description: mine.description,
+        cwd: memberCwd(member.root, mine.cwd, mine.project),
+        agent,
+        worker: member.worker,
+        source,
+      };
+      const result = addProject(parsed, RULES_FILE, { owner: viewer, source, actors: member.actors });
+      reloadRules(RULES_FILE);
+      return result;
     }
+    const parsed = validateProject(input);
     const result = addProject(parsed, RULES_FILE);
     // The rules file watcher will also see this write; applying it now makes the response true as soon as it returns.
     reloadRules(RULES_FILE);
@@ -265,6 +293,22 @@ export function project(action: "add" | "remove" | "list", input?: unknown, view
     if (error instanceof Error && !(error instanceof InputError)) throw new InputError(error.message);
     throw error;
   }
+}
+
+const agentsOn = (rules: { agents: Record<string, { worker: string }> }, worker: string) =>
+  Object.entries(rules.agents)
+    .filter(([, agent]) => agent.worker === worker)
+    .map(([id]) => id);
+
+/** A member's own projects take one source. One usable source is enough; several need `members[id].source`. */
+function defaultSource(
+  rules: { sources: Record<string, unknown>; members?: Record<string, { source?: string }> },
+  actors?: string[],
+) {
+  const known = Object.keys(rules.sources).filter((source) => source !== "schedule");
+  if (known.length === 1) return known[0];
+  if (known.includes("qq") && actors?.length) return "qq";
+  throw new InputError("成员有多个来源，要在 members 里写 source");
 }
 
 export type KeyKind = "source" | "worker" | "channel" | "owner" | "member";

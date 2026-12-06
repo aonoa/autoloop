@@ -75,7 +75,12 @@ test("a WeChat Activity uses its own event type and lane, while QQ stays the def
 
 test("every submit needs the injected sender; a private chat must match its target", () => {
   assert.equal(senderOf("private:10001001", { sender_id: "10001001" }, config), "10001001");
-  assert.throws(() => senderOf("private:10001001", undefined, config), /私聊请求缺少可信发送人/);
+  assert.equal(
+    senderOf("private:10001001", undefined, config),
+    "10001001",
+    "a private conversation already names its only person",
+  );
+  assert.throws(() => senderOf("group:20002002", undefined, config), /群聊请求缺少可信发送人身份/);
   assert.throws(() => senderOf("private:10001001", { sender_id: "12345" }, config), /与会话不一致/);
   assert.equal(senderOf("group:20002002", { sender_id: "10001001" }, config), "10001001");
   assert.throws(() => senderOf("group:20002002", undefined, config), /缺少可信发送人/);

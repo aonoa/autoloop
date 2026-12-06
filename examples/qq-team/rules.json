@@ -1,0 +1,76 @@
+{
+  "timezone": "Asia/Shanghai",
+  "sources": {
+    "qq": {
+      "name": "QQ 私聊",
+      "policy": {
+        "allowlist": ["ALICE_QQ", "BOB_QQ", "CAROL_QQ"]
+      }
+    }
+  },
+  "agents": {
+    "codex": {
+      "name": "Codex",
+      "worker": "this-machine",
+      "use": "codex",
+      "access": "full"
+    }
+  },
+  "channels": {
+    "qq-source": {
+      "name": "QQ 私聊来源"
+    },
+    "napcat": {
+      "name": "QQ（NapCat）",
+      "answerers": ["ALICE_QQ", "BOB_QQ", "CAROL_QQ"]
+    }
+  },
+  "defaultChannels": ["napcat"],
+  "rules": [
+    {
+      "name": "Alice 的商城",
+      "when": {
+        "source": "qq",
+        "types": ["qq.task", "card.answered"],
+        "subjects": ["qq-private-ALICE_QQ"]
+      },
+      "to": "codex",
+      "project": "shop-alice",
+      "cwd": "~/work/shop-alice",
+      "prompt": "处理 Alice 在自己私聊里交代的商城任务。直接处理；需要她拍板时用 ask 卡片提问，完成后用一句话汇报。",
+      "tell": "always",
+      "parallel": 2,
+      "resume": true
+    },
+    {
+      "name": "Bob 的站点",
+      "when": {
+        "source": "qq",
+        "types": ["qq.task", "card.answered"],
+        "subjects": ["qq-private-BOB_QQ"]
+      },
+      "to": "codex",
+      "project": "site-bob",
+      "cwd": "~/work/site-bob",
+      "prompt": "处理 Bob 在自己私聊里交代的站点任务。直接处理；需要他拍板时用 ask 卡片提问，完成后用一句话汇报。",
+      "tell": "always",
+      "parallel": 2,
+      "resume": true
+    },
+    {
+      "name": "Carol 的资料",
+      "when": {
+        "source": "qq",
+        "types": ["qq.task", "card.answered"],
+        "subjects": ["qq-private-CAROL_QQ"]
+      },
+      "to": "codex",
+      "project": "notes-carol",
+      "cwd": "~/work/notes-carol",
+      "prompt": "处理 Carol 在自己私聊里交代的资料整理任务。直接处理；需要她拍板时用 ask 卡片提问，完成后用一句话汇报。",
+      "tell": "always",
+      "parallel": 2,
+      "resume": true
+    }
+  ]
+}

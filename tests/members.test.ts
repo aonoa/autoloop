@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { decide } from "../kernel/decide.ts";
 import { empty, evolve, type Fact } from "../kernel/evolve.ts";
 import { parseRules } from "../protocol/rules.ts";
-import { isAdmin, projectsOfMember, workersOfMember } from "../kernel/rules.ts";
+import { isAdmin, projectsOfMember, workerOwned, workersOfMember } from "../kernel/rules.ts";
+import { workerVisible } from "../kernel/rules.ts";
 
 const env = { secret: "members", publicUrl: "https://hub.test" };
 const base = JSON.parse(readFileSync(new URL("./rules.fixture.json", import.meta.url), "utf8"));
@@ -78,10 +79,15 @@ test("an admin member sees every project and device", () => {
   const admin = parseRules(
     JSON.stringify({
       ...base,
-      members: { vantablack: { name: "Vantablack", role: "admin", worker: "w1" }, alice: { name: "Alice", worker: "w2" } },
+      members: {
+        vantablack: { name: "Vantablack", role: "admin", worker: "w1" },
+        alice: { name: "Alice", worker: "w2" },
+      },
       projectAccess: { notes: { owner: "alice" }, ops: { owner: "owner" } },
       workerAccess: { w1: { owner: "vantablack" }, w2: { owner: "alice" } },
-      rules: base.rules.map((rule: any) => (rule.name === "意见" ? { ...rule, project: "notes" } : { ...rule, project: "ops" })),
+      rules: base.rules.map((rule: any) =>
+        rule.name === "意见" ? { ...rule, project: "notes" } : { ...rule, project: "ops" },
+      ),
     }),
     0,
     "UTC",
@@ -89,6 +95,35 @@ test("an admin member sees every project and device", () => {
   assert.ok(isAdmin(admin, "vantablack"));
   assert.deepEqual([...projectsOfMember(admin, "vantablack")].sort(), ["notes", "ops"]);
   assert.deepEqual([...workersOfMember(admin, "vantablack")].sort(), ["w1", "w2"]);
+});
+
+test("a member can only create work on a device shared with it", () => {
+  const rulesWithDevices = parseRules(
+    JSON.stringify({
+      ...base,
+      members: { alice: { name: "Alice", worker: "w2" }, bob: { name: "Bob", worker: "w1" } },
+      workerAccess: { w1: { owner: "bob" }, w2: { owner: "alice" } },
+    }),
+    0,
+    "UTC",
+  );
+  assert.equal(workerVisible(rulesWithDevices, "alice", "w2"), true);
+  assert.equal(workerVisible(rulesWithDevices, "alice", "w1"), false);
+});
+
+test("owning a device is what lets a member create and remove its projects", () => {
+  const owned = parseRules(
+    JSON.stringify({
+      ...base,
+      members: { alice: { name: "Alice", worker: "w1" }, bob: { name: "Bob" } },
+      workerAccess: { w1: { owner: "alice" }, w2: { owner: "owner", members: ["bob"] } },
+    }),
+    0,
+    "UTC",
+  );
+  assert.equal(workerOwned(owned, "alice", "w1"), true);
+  assert.equal(workerOwned(owned, "alice", "w2"), false, "a shared device is not owned");
+  assert.equal(owned.members!.bob.worker, undefined, "a member without a device has no worker");
 });
 
 test("a worker owned by one member is not visible to another", () => {

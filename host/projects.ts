@@ -23,8 +23,16 @@ export type ProjectInput = {
   activityConfig?: string;
 };
 
+/** What a member may say when creating a project on its own device. Every other field is derived by the host. */
+export type MemberProjectInput = {
+  project: string;
+  description: string;
+  cwd?: string;
+  agent?: string;
+};
+
 const ID = /^[A-Za-z0-9._-]{1,40}$/;
-const QQ_TYPES = ["qq.task", "card.answered"];
+const defaultTypes = (source: string) => [`${source}.task`, "card.answered"];
 const DEFAULT_PARALLEL = 4;
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
@@ -152,12 +160,20 @@ function chats(activity: Activity | undefined) {
   return { private: privateIds ?? [], groups: groups ?? [] };
 }
 
-function subjectsFor(project: string, activity: Activity | undefined) {
+function subjectsFor(project: string, activity: Activity | undefined, source = "qq", actors?: string[]) {
+  if (actors?.length) return actors.map((actor) => `${source}-private-${actor}/${project}*`);
   const { private: privateIds, groups } = chats(activity);
   return [
-    ...privateIds.map((id) => `qq-private-${id}/${project}*`),
-    ...groups.map((id) => `qq-group-${id}/${project}*`),
+    ...privateIds.map((id) => `${source}-private-${id}/${project}*`),
+    ...groups.map((id) => `${source}-group-${id}/${project}*`),
   ];
+}
+
+function channelsFor(rules: any, source: string) {
+  const found = Object.entries<any>(rules.channels ?? {})
+    .filter(([, channel]) => channel?.sources?.includes(source))
+    .map(([id]) => id);
+  return found.length ? found : undefined;
 }
 
 function checkActivity(data: Activity) {
@@ -254,6 +270,41 @@ export function validateProject(input: unknown): ProjectInput {
   };
 }
 
+/** The few fields a member controls. It cannot pick a source, subjects, actors, worker or channels. */
+export function validateMemberProject(input: unknown): MemberProjectInput {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("项目要是一个对象");
+  const value = input as Record<string, unknown>;
+  const known = new Set(["project", "description", "cwd", "agent"]);
+  for (const name of Object.keys(value)) if (!known.has(name)) throw new Error(`成员建项目不能写 ${name}`);
+  const project = projectId(value.project);
+  const description = text(value.description);
+  if (!description) throw new Error("添加项目要写说明，说明这个项目是做什么的");
+  for (const name of ["cwd", "agent"] as const) {
+    if (value[name] !== undefined && (typeof value[name] !== "string" || !value[name].trim()))
+      throw new Error(`${name} 要是文字`);
+  }
+  return {
+    project,
+    description,
+    ...(text(value.cwd) && { cwd: text(value.cwd) }),
+    ...(text(value.agent) && { agent: text(value.agent) }),
+  };
+}
+
+/** Keep a member's folder inside `root`, with no `..` escape; `~` is expanded on the member's own worker. */
+export function memberCwd(root: string | undefined, cwd: string | undefined, project: string) {
+  const base = root ?? "~/work";
+  const wanted = cwd ?? `${base.replace(/[\\/]+$/, "")}/${project}`;
+  const normalize = (value: string) => value.replaceAll("\\", "/").replace(/\/+$/, "") || "/";
+  const home = /^~(?:\/|$)/.test(base) ? base : undefined;
+  const anchor = home ? `~${normalize(base.slice(1))}` : normalize(base);
+  const target = home ? (wanted.startsWith("~") ? `~${normalize(wanted.slice(1))}` : undefined) : normalize(wanted);
+  if (!target) throw new Error(`cwd 要写在 ${base} 下`);
+  const within = anchor === "~" ? target.startsWith("~/") : target === anchor || target.startsWith(`${anchor}/`);
+  if (!within || target.split("/").includes("..")) throw new Error(`cwd 要写在 ${base} 下`);
+  return wanted;
+}
+
 export type ProjectResult = {
   project: string;
   description: string;
@@ -266,7 +317,14 @@ export type ProjectResult = {
   subjects: string[];
 };
 
-export function addProject(input: ProjectInput, rulesFile = RULES_FILE): ProjectResult {
+export type ProjectOptions = {
+  /** A member creating its own project: the host adds `projectAccess` and derives the source side. */
+  owner?: string;
+  source?: string;
+  actors?: string[];
+};
+
+export function addProject(input: ProjectInput, rulesFile = RULES_FILE, options: ProjectOptions = {}): ProjectResult {
   validateProject(input);
   const project = projectId(input.project);
   const description = text(input.description)!;
@@ -279,7 +337,11 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE): Project
   if (existingRule && text(input.rule) && existingRule.name !== text(input.rule) && existingRule.project === project)
     throw new Error(`项目 ${project} 已有规则「${existingRule.name}」，不要用 --rule 改名；请直接改规则文件`);
 
-  const source = text(input.source) ?? existingRule?.when?.source ?? "qq";
+  const sources = existingRule?.when
+    ? ((existingRule.when as any).sources ??
+      ((existingRule.when as any).source ? [(existingRule.when as any).source] : []))
+    : [];
+  const source = options.source ?? text(input.source) ?? sources[0] ?? "qq";
   if (!Object.hasOwn(rules.data.sources ?? {}, source)) throw new Error(`规则文件里没有来源：${source}`);
   const ruleName = existingRule?.name ?? text(input.rule) ?? `${source === "qq" ? "QQ 任务" : "任务"} ${project}`;
   const duplicate = rules.data.rules.find((rule: any) => rule.name === ruleName);
@@ -289,25 +351,30 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE): Project
   const { agent, worker } = chooseAgent(rules.data, input, existingRule, project);
   const cwd = text(input.cwd) ?? existingRule?.cwd ?? `~/${project}`;
   const explicitSubjects = input.subjects?.map((one) => one.trim()).filter(Boolean);
-  const types = input.types?.length ? input.types : (existingRule?.when?.types ?? QQ_TYPES);
+  const types = input.types?.length ? input.types : (existingRule?.when?.types ?? defaultTypes(source));
   const subjects = explicitSubjects?.length
     ? explicitSubjects
-    : (existingRule?.when?.subjects ?? subjectsFor(project, activity.data));
+    : (existingRule?.when?.subjects ?? subjectsFor(project, activity.data, source, options.actors));
   if (!subjects.length)
     throw new Error("Activity 配置里没有 allow.private 或 allow.groups；用 subjects 写规则要匹配的 subject");
-  const channels =
-    existingRule?.channels ?? (Object.hasOwn(rules.data.channels ?? {}, "insoulforge") ? ["insoulforge"] : undefined);
+  const channels = existingRule?.channels ?? channelsFor(rules.data, source);
   const next = existingRule
     ? {
         ...existingRule,
-        when: { ...existingRule.when, source, types, subjects },
+        when: {
+          ...existingRule.when,
+          source,
+          types,
+          subjects,
+          ...(options.actors?.length && { actors: options.actors }),
+        },
         to: agent,
         project,
         cwd,
       }
     : {
         name: ruleName,
-        when: { source, types, subjects },
+        when: { source, types, subjects, ...(options.actors?.length && { actors: options.actors }) },
         to: agent,
         project,
         cwd,
@@ -319,6 +386,18 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE): Project
       };
   const nextRules = {
     ...rules.data,
+    ...(options.owner && {
+      projectAccess: {
+        ...(rules.data.projectAccess ??
+          Object.fromEntries(
+            rules.data.rules
+              .map((rule: any) => rule.project)
+              .filter((name: unknown): name is string => typeof name === "string")
+              .map((name: string) => [name, { owner: "owner", members: [] }]),
+          )),
+        [project]: { owner: options.owner, members: [] },
+      },
+    }),
     rules: existingRule
       ? rules.data.rules.map((rule: any) => (rule === existingRule ? next : rule))
       : [...rules.data.rules, next],
@@ -351,7 +430,13 @@ export function removeProject(projectInput: unknown, rulesFile = RULES_FILE, act
   if (entry?.rule === "QQ 通用任务" || project === "general")
     throw new Error("general 是通用任务入口，不能从项目命令里删除；确实要删请直接改规则文件");
   const names = new Set(candidates.map((rule: any) => rule.name));
-  const nextRules = { ...rules.data, rules: rules.data.rules.filter((rule: any) => !names.has(rule.name)) };
+  const projectAccess = rules.data.projectAccess ? { ...rules.data.projectAccess } : undefined;
+  if (projectAccess) delete projectAccess[project];
+  const nextRules = {
+    ...rules.data,
+    ...(projectAccess && { projectAccess }),
+    rules: rules.data.rules.filter((rule: any) => !names.has(rule.name)),
+  };
   let nextActivity: Activity | undefined;
   if (activity.data) {
     const projects = { ...(activity.data.projects ?? {}) };
@@ -376,7 +461,7 @@ export function listProjects(rulesFile = RULES_FILE, activityConfig?: string) {
       cwd: rule?.cwd ?? "",
       agent: rule?.to ?? "",
       worker: workerOf(rules.data, rule?.to),
-      source: rule?.when?.source ?? "",
+      source: rule?.when?.source ?? rule?.when?.sources?.[0] ?? "",
       subjects: rule?.when?.subjects ?? [],
     };
   });

@@ -274,7 +274,7 @@ export default async function channel(context: ChannelContext): Promise<void>;
 - 私聊事件带 `reply: "qq-private-<QQ号>"`，群事件带 `reply: "qq-group-<群号>"`，中台校验其格式；NapCat 通道把卡片和通知发回原会话；
 - `sourceKey` 只用于提交事件，不进入 Agent 环境；通道密钥和来源密钥分开。
 
-最小可运行配置见 [`examples/qq-private/`](../examples/qq-private/)。规则要同时接收 `qq.task` 和 `card.answered`，否则回答卡片后不会继续，也收不到最终结果。`qq-source` 和 `napcat` 都是可选的直连插件；走 InSoulForge 机器人时只关闭本机通道，不删除插件。
+最小可运行配置见 [`examples/qq-private/`](../examples/qq-private/)。一个机器人服务多个成员、各自私聊隔离的配置见 [`examples/qq-team/`](../examples/qq-team/)。规则要同时接收 `qq.task` 和 `card.answered`，否则回答卡片后不会继续，也收不到最终结果。`qq-source` 和 `napcat` 都是可选的直连插件；走 InSoulForge 机器人时只关闭本机通道，不删除插件。
 
 项目短名只接受字母、数字、`.`、`_`、`-`，最长 40 个字符。它只改变事项分组，不改变 Agent、`cwd`、权限或收件人；这些仍由规则和来源配置决定。单独一个 `/shop` 不是空项目，仍按普通文字处理。
 
