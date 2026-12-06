@@ -320,8 +320,8 @@ export type ProjectResult = {
 export type ProjectOptions = {
   /** A member creating its own project: the host adds `projectAccess` and derives the source side. */
   owner?: string;
-  source?: string;
-  actors?: string[];
+  /** The rule takes every source here, and only events from the named member. */
+  member?: { id: string; identities: Record<string, string[]> };
 };
 
 export function addProject(input: ProjectInput, rulesFile = RULES_FILE, options: ProjectOptions = {}): ProjectResult {
@@ -341,8 +341,12 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE, options:
     ? ((existingRule.when as any).sources ??
       ((existingRule.when as any).source ? [(existingRule.when as any).source] : []))
     : [];
-  const source = options.source ?? text(input.source) ?? sources[0] ?? "qq";
+  const bound = options.member?.identities;
+  const boundSources = bound ? Object.keys(bound).sort() : [];
+  const source = boundSources[0] ?? text(input.source) ?? sources[0] ?? "qq";
   if (!Object.hasOwn(rules.data.sources ?? {}, source)) throw new Error(`规则文件里没有来源：${source}`);
+  for (const one of boundSources)
+    if (!Object.hasOwn(rules.data.sources ?? {}, one)) throw new Error(`规则文件里没有来源：${one}`);
   const ruleName = existingRule?.name ?? text(input.rule) ?? `${source === "qq" ? "QQ 任务" : "任务"} ${project}`;
   const duplicate = rules.data.rules.find((rule: any) => rule.name === ruleName);
   if (duplicate && duplicate.project !== project)
@@ -352,21 +356,35 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE, options:
   const cwd = text(input.cwd) ?? existingRule?.cwd ?? `~/${project}`;
   const explicitSubjects = input.subjects?.map((one) => one.trim()).filter(Boolean);
   const types = input.types?.length ? input.types : (existingRule?.when?.types ?? defaultTypes(source));
+  const memberSubjects = bound
+    ? Object.entries(bound).flatMap(([platform, actors]) =>
+        actors.map((actor) => `${platform}-private-${actor}/${project}*`),
+      )
+    : undefined;
   const subjects = explicitSubjects?.length
     ? explicitSubjects
-    : (existingRule?.when?.subjects ?? subjectsFor(project, activity.data, source, options.actors));
+    : (existingRule?.when?.subjects ?? memberSubjects ?? subjectsFor(project, activity.data, source));
   if (!subjects.length)
     throw new Error("Activity 配置里没有 allow.private 或 allow.groups；用 subjects 写规则要匹配的 subject");
-  const channels = existingRule?.channels ?? channelsFor(rules.data, source);
+  const bySource = boundSources.length
+    ? [...new Set(boundSources.flatMap((one) => channelsFor(rules.data, one)))]
+    : undefined;
+  const channels =
+    existingRule?.channels ??
+    (bySource?.length
+      ? bySource
+      : !options.member && Object.hasOwn(rules.data.channels ?? {}, "insoulforge")
+        ? ["insoulforge"]
+        : undefined);
   const next = existingRule
     ? {
         ...existingRule,
         when: {
           ...existingRule.when,
-          source,
+          ...(boundSources.length > 1 ? { sources: boundSources } : { source }),
           types,
           subjects,
-          ...(options.actors?.length && { actors: options.actors }),
+          ...(options.member && { members: [options.member.id] }),
         },
         to: agent,
         project,
@@ -374,7 +392,12 @@ export function addProject(input: ProjectInput, rulesFile = RULES_FILE, options:
       }
     : {
         name: ruleName,
-        when: { source, types, subjects, ...(options.actors?.length && { actors: options.actors }) },
+        when: {
+          ...(boundSources.length > 1 ? { sources: boundSources } : { source }),
+          types,
+          subjects,
+          ...(options.member && { members: [options.member.id] }),
+        },
         to: agent,
         project,
         cwd,

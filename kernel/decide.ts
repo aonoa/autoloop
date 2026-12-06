@@ -30,6 +30,8 @@ import {
 import {
   admit,
   actorMatches,
+  memberMatches,
+  memberOf,
   channelsForSource,
   cronOf,
   DISPATCH_RULE,
@@ -291,6 +293,7 @@ function recordEvent(
   for (let suffix = 1; rows(draft.view, "events", { source, key }).length; suffix++) {
     key = `${event.id}:${suffix}`;
   }
+  const member = memberOf(draft.rules, source, event.actor ?? "");
   return add(draft, "events", {
     source,
     key,
@@ -301,6 +304,7 @@ function recordEvent(
     link: event.link ?? "",
     hops: event.hops ?? 0,
     actor: event.actor ?? "",
+    ...(member && { member }),
     // `parseEvent` may drop a field whose value is empty; `ingest` passes the parsed event, which carries a validated reply.
     ...(event.reply && { reply: event.reply }),
     ...(event.attachments && { attachments: event.attachments }),
@@ -332,12 +336,14 @@ function ingest(draft: Draft, source: string, given: unknown, sent = false, orig
     return { event: existing.id, duplicate: true, ...routingOf(existing), ...dispatchOf(existing) };
   }
   const tooDeep = event.hops > MAX_HOPS;
+  const member = memberOf(draft.rules, source, event.actor);
   const takes = (rule: Rule) =>
     eventRule(rule) &&
     ruleSources(rule).includes(source) &&
     typeMatches(rule.when.types, event.type) &&
     subjectMatches(rule.when.subjects, event.subject) &&
-    actorMatches(rule.when.actors, event.actor ?? "");
+    actorMatches(rule.when.actors, event.actor ?? "") &&
+    memberMatches(draft.rules, rule.when.members, member);
   const matched = tooDeep ? [] : draft.rules.rules.filter(takes);
   // A paused rule doesn't take the event, and nothing is kept back for it: the event is recorded as skipped for it.
   const isPaused = (rule: Rule) => !!pauseOf(draft.view, rule, draft.now);

@@ -69,6 +69,8 @@ type EventFilter = {
   subjects?: string[];
   /** Optional sender identities. A rule that names them only takes events from one of these actors; absent means any. */
   actors?: string[];
+  /** Optional member ids. A rule that names them only takes events from those members, whichever entry they used. */
+  members?: string[];
 };
 export const ruleSources = (rule: Rule): string[] =>
   "source" in rule.when || "sources" in rule.when
@@ -133,9 +135,11 @@ export type Member = {
   role?: "admin";
   /** The member's own worker. Absent means the member has no device and may only use shared projects. */
   worker?: string;
-  /** The event source this member's own projects take. Absent is inferred from `actors`. */
+  /** Platform identities by source: the same person may be `qq: 199...` and `wechat: wxid...`. */
+  identities?: Record<string, string[]>;
+  /** One source, kept for old configs. New configs use `identities`. */
   source?: string;
-  /** Identities this member uses in a shared source, such as a QQ number. */
+  /** Old flat identities without their source. Kept for configs written before `identities`. */
   actors?: string[];
   /** Where this member may create projects on their own worker. */
   root?: string;
@@ -184,6 +188,17 @@ export const subjectMatches = (patterns: string[] | undefined, subject: string) 
   !patterns?.length || patterns.some((pattern) => subjectMatch(pattern, subject));
 export const actorMatches = (patterns: string[] | undefined, actor: string) =>
   !patterns?.length || patterns.includes(actor);
+/** The member whose bound identity matches this event's source and actor, if any. */
+export function memberOf(rules: Rules, source: string, actor: string | undefined): string | undefined {
+  if (!actor) return undefined;
+  for (const [id, member] of Object.entries(rules.members ?? {})) {
+    if (member.identities?.[source]?.includes(actor)) return id;
+    if (member.actors?.includes(actor) && (!member.source || member.source === source)) return id;
+  }
+  return undefined;
+}
+export const memberMatches = (rules: Rules, patterns: string[] | undefined, member: string | undefined) =>
+  !patterns?.length || (!!member && patterns.includes(member));
 /** The projects a member may see: the ones it owns and the ones shared with it. The owner sees every project. */
 export function projectsOfMember(rules: Rules, member: string): Set<string> {
   if (rules.members?.[member]?.role === "admin")

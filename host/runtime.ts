@@ -268,7 +268,9 @@ export function project(action: "add" | "remove" | "list", input?: unknown, view
         throw new InputError(`节点 ${member.worker} 没有共享给你`);
       }
       const mine = validateMemberProject(input);
-      const source = member.source ?? defaultSource(current, member.actors);
+      const identities = identitiesOf(current, member);
+      if (!Object.keys(identities).length) throw new InputError("成员没有绑定任何入口身份，先配 identities");
+      const source = member.source ?? Object.keys(identities).sort()[0];
       const agent = mine.agent ?? member.agent ?? agentsOn(current, member.worker)[0];
       if (!agent) throw new InputError(`节点 ${member.worker} 上没有可用的 Agent`);
       const parsed = {
@@ -279,7 +281,7 @@ export function project(action: "add" | "remove" | "list", input?: unknown, view
         worker: member.worker,
         source,
       };
-      const result = addProject(parsed, RULES_FILE, { owner: viewer, source, actors: member.actors });
+      const result = addProject(parsed, RULES_FILE, { owner: viewer, member: { id: viewer, identities } });
       reloadRules(RULES_FILE);
       return result;
     }
@@ -300,15 +302,19 @@ const agentsOn = (rules: { agents: Record<string, { worker: string }> }, worker:
     .filter(([, agent]) => agent.worker === worker)
     .map(([id]) => id);
 
-/** A member's own projects take one source. One usable source is enough; several need `members[id].source`. */
-function defaultSource(
-  rules: { sources: Record<string, unknown>; members?: Record<string, { source?: string }> },
-  actors?: string[],
+/** The member's bound platform accounts, old flat `actors` included. */
+function identitiesOf(
+  rules: { sources: Record<string, unknown> },
+  member: { identities?: Record<string, string[]>; source?: string; actors?: string[] },
 ) {
-  const known = Object.keys(rules.sources).filter((source) => source !== "schedule");
-  if (known.length === 1) return known[0];
-  if (known.includes("qq") && actors?.length) return "qq";
-  throw new InputError("成员有多个来源，要在 members 里写 source");
+  const identities = Object.fromEntries(
+    Object.entries(member.identities ?? {}).map(([source, actors]) => [source, [...actors]]),
+  );
+  if (member.actors?.length) {
+    const source = member.source ?? (Object.keys(rules.sources).includes("qq") ? "qq" : "local");
+    identities[source] = [...new Set([...(identities[source] ?? []), ...member.actors])];
+  }
+  return identities;
 }
 
 export type KeyKind = "source" | "worker" | "channel" | "owner" | "member";

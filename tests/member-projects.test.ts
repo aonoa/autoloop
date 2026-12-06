@@ -62,10 +62,26 @@ test("a member with a device creates a project it owns, with the source derived 
     source: "qq",
     types: ["qq.task", "card.answered"],
     subjects: ["qq-private-10001/alice-notes*"],
-    actors: ["10001"],
+    members: ["alice"],
   });
   assert.deepEqual(rules.projectAccess["alice-notes"], { owner: "alice", members: [] });
   assert.deepEqual(rules.projectAccess.ops, { owner: "owner", members: ["bob"] }, "existing access is kept");
+});
+
+test("a member bound to QQ and WeChat creates one project rule that takes both entries", () => {
+  const current = reader(rulesFile);
+  current.sources.wechat = { name: "微信" };
+  current.channels["insoulforge-wechat"] = { name: "微信机器人", sources: ["wechat"] };
+  current.members.alice.identities = { qq: ["10001"], wechat: ["wx-alice"] };
+  writeFileSync(rulesFile, JSON.stringify(current, null, 2));
+  assert.deepEqual(hub.reloadRules(rulesFile), {});
+  hub.project("add", { project: "alice-both", description: "两个入口" }, "alice");
+  const rules = reader(rulesFile);
+  const rule = rules.rules.find((one: any) => one.project === "alice-both");
+  assert.deepEqual(rule.when.sources, ["qq", "wechat"]);
+  assert.deepEqual(rule.when.members, ["alice"]);
+  assert.deepEqual(rule.when.subjects, ["qq-private-10001/alice-both*", "wechat-private-wx-alice/alice-both*"]);
+  assert.deepEqual(rule.channels, ["insoulforge", "insoulforge-wechat"]);
 });
 
 test("a member cannot write source, subjects, worker or channels", () => {
@@ -109,7 +125,7 @@ test("a member without a device can neither create projects nor land on someone 
 
 test("a member sees only owned or shared projects", () => {
   const mine = hub.project("list", undefined, "alice") as any[];
-  assert.deepEqual(mine.map((one) => one.project).sort(), ["alice-notes", "alice-sub"]);
+  assert.deepEqual(mine.map((one) => one.project).sort(), ["alice-both", "alice-notes", "alice-sub"]);
   const theirs = hub.project("list", undefined, "bob") as any[];
   assert.deepEqual(
     theirs.map((one) => one.project),

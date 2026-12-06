@@ -11,7 +11,7 @@ import { stagesOf } from "../kernel/stage.ts";
 /** The columns of the read-only SQL views over the projections, which the queries here read. */
 const VIEWS = {
   events:
-    "id source key type subject summary detail link actor reply matched routed dispatched paused refused dispatch_run dispatch_state dispatch_project received_at",
+    "id source key type subject summary detail link actor member reply matched routed dispatched paused refused dispatch_run dispatch_state dispatch_project received_at",
   runs:
     "id rule agent grp lane state attempts not_before claim last_result cancel_at resume session link created_at " +
     "claimed_at seen_at finished_at manual summary detail error usage report",

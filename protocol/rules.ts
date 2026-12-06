@@ -71,6 +71,7 @@ function isZone(zone: unknown) {
 }
 
 function checkMembers(issues: string[], rules: Rules) {
+  const claimed = new Map<string, string>();
   for (const [id, member] of Object.entries(rules.members ?? {})) {
     if (!MEMBER_ID.test(id)) issues.push(`成员「${id}」的编号${ID_WORDS}`);
     checkFields(issues, `成员「${id}」`, member, [
@@ -78,11 +79,33 @@ function checkMembers(issues: string[], rules: Rules) {
       ["role", (value) => value === "admin", '只能是 "admin"', true],
       ["worker", isId, ID_WORDS, true],
       ["source", isId, ID_WORDS, true],
+      ["identities", isObject, "要是一个对象", true],
       ["actors", isWords, "要是身份的列表", true],
       ["root", isFolder, FOLDER, true],
       ["agent", isText, NOT_EMPTY, true],
     ]);
     if (!isObject(member)) continue;
+    for (const [source, actors] of Object.entries(member.identities ?? {})) {
+      if (!Object.hasOwn(rules.sources, source)) issues.push(`成员「${id}」的身份来源不是已登记的来源：${source}`);
+      if (!isSomeWords(actors)) {
+        issues.push(`成员「${id}」在来源 ${source} 的身份要是非空文字列表`);
+        continue;
+      }
+      for (const actor of actors as string[]) {
+        const name = `${source}:${actor}`;
+        const owner = claimed.get(name);
+        if (owner && owner !== id) issues.push(`身份 ${name} 同时绑给了成员「${owner}」和「${id}」`);
+        else claimed.set(name, id);
+      }
+    }
+    for (const actor of member.actors ?? []) {
+      const source = member.source;
+      if (!source) continue;
+      const name = `${source}:${actor}`;
+      const owner = claimed.get(name);
+      if (owner && owner !== id) issues.push(`身份 ${name} 同时绑给了成员「${owner}」和「${id}」`);
+      else claimed.set(name, id);
+    }
     if (member.source !== undefined && !Object.hasOwn(rules.sources, member.source)) {
       issues.push(`成员「${id}」的 source 不是已登记的来源：${member.source}`);
     }
@@ -192,10 +215,14 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
       ["types", isTypes, "要是事件类型的列表，可以用 x.* 或 *"],
       ["subjects", isSubjects, "要是 subject 的列表，可以用前缀加 *", true],
       ["actors", isActors, "要是身份列表，每一项对应来源里的 actor", true],
+      ["members", isWords, "要是成员编号的列表", true],
     ]);
     if (!("source" in when) && !("sources" in when)) issues.push(`${where}的 when 缺少 source 或 sources`);
     for (const source of (when.sources as string[] | undefined) ?? []) {
       if (!Object.hasOwn(rules.sources, source)) issues.push(`${where}的 sources 不是已登记的来源：${source}`);
+    }
+    for (const member of (when as { members?: string[] }).members ?? []) {
+      if (!Object.hasOwn(rules.members ?? {}, member)) issues.push(`${where}的 members 不是已登记的成员：${member}`);
     }
   } else if (isObject(when)) {
     if (isCron(when.cron) && nextRun(parseCron(when.cron as string)!, now, rules.timezone) === null) {
