@@ -57,6 +57,8 @@ type EventFilter = {
   types: string[];
   /** Optional lane prefixes. A rule that names them only takes events whose subject matches one; absent means any. */
   subjects?: string[];
+  /** Optional sender identities. A rule that names them only takes events from one of these actors; absent means any. */
+  actors?: string[];
 };
 type When = EventFilter | { cron: string };
 type RuleWords = { skill?: string; prompt?: string };
@@ -108,10 +110,31 @@ export type Elsewhere = RuleWords & {
   cwd?: string;
 };
 type Registered = { sources: Record<string, Source>; agents: Record<string, Agent>; channels: Record<string, Channel> };
+/** A person the owner lets into this hub. A member key can only see the projects shared with it. */
+export type Member = {
+  name: string;
+  worker: string;
+  /** Identities this member uses in a shared source, such as a QQ number. */
+  actors?: string[];
+  /** Where this member may create projects on their own worker. */
+  root?: string;
+  /** The agent a project created by this member uses unless another one on the same worker is named. */
+  agent?: string;
+};
+/** Who may see a project. `owner` names the member who owns it, or the literal owner of the hub. */
+export type ProjectAccess = { owner: string; members?: string[] };
+/** Who may place work on a worker. `owner` names the member who owns the machine, or the literal owner of the hub. */
+export type WorkerAccess = { owner: string; members?: string[] };
 export type Rules = Registered & {
   timezone: string;
   askFirst: string[];
   policy?: Policy;
+  /** People other than the owner who may use this hub. Absent means no member access. */
+  members?: Record<string, Member>;
+  /** Which members can see each project. Absent means every project stays owner-only. */
+  projectAccess?: Record<string, ProjectAccess>;
+  /** Which members can use each worker. Absent means every worker is owner-only. */
+  workerAccess?: Record<string, WorkerAccess>;
   /** Where a card that names no channels of its own goes: a tell, the hub's own alerts, a rule without a list. */
   defaultChannels?: string[];
   rules: Rule[];
@@ -136,6 +159,28 @@ function subjectMatch(pattern: string, subject: string) {
 }
 export const subjectMatches = (patterns: string[] | undefined, subject: string) =>
   !patterns?.length || patterns.some((pattern) => subjectMatch(pattern, subject));
+export const actorMatches = (patterns: string[] | undefined, actor: string) =>
+  !patterns?.length || patterns.includes(actor);
+/** The projects a member may see: the ones it owns and the ones shared with it. The owner sees every project. */
+export function projectsOfMember(rules: Rules, member: string): Set<string> {
+  const visible = new Set<string>();
+  for (const [project, access] of Object.entries(rules.projectAccess ?? {})) {
+    if (access.owner === member || access.members?.includes(member)) visible.add(project);
+  }
+  return visible;
+}
+export const projectVisible = (rules: Rules, member: string, project?: string) =>
+  !project || projectsOfMember(rules, member).has(project);
+/** The workers a member may place work on: the ones it owns and the ones shared with it. The owner sees every worker. */
+export function workersOfMember(rules: Rules, member: string): Set<string> {
+  const visible = new Set<string>();
+  for (const [worker, access] of Object.entries(rules.workerAccess ?? {})) {
+    if (access.owner === member || access.members?.includes(member)) visible.add(worker);
+  }
+  return visible;
+}
+export const workerVisible = (rules: Rules, member: string, worker?: string) =>
+  !worker || workersOfMember(rules, member).has(worker);
 export const eventRule = (rule: Rule): rule is Rule & { when: EventFilter } => "source" in rule.when;
 export const cronOf = (rule: Rule) => (rule.when as { cron: string }).cron;
 

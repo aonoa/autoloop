@@ -29,6 +29,7 @@ import {
 } from "./query.ts";
 import {
   admit,
+  actorMatches,
   cronOf,
   DISPATCH_RULE,
   eventRule,
@@ -333,7 +334,8 @@ function ingest(draft: Draft, source: string, given: unknown, sent = false, orig
     eventRule(rule) &&
     rule.when.source === source &&
     typeMatches(rule.when.types, event.type) &&
-    subjectMatches(rule.when.subjects, event.subject);
+    subjectMatches(rule.when.subjects, event.subject) &&
+    actorMatches(rule.when.actors, event.actor ?? "");
   const matched = tooDeep ? [] : draft.rules.rules.filter(takes);
   // A paused rule doesn't take the event, and nothing is kept back for it: the event is recorded as skipped for it.
   const isPaused = (rule: Rule) => !!pauseOf(draft.view, rule, draft.now);

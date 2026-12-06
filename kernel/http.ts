@@ -13,7 +13,7 @@ export type Services = {
   environment: Environment;
   commit: string;
   dispatch(type: string, args: any[], now: number): any;
-  state(now: number, before?: number): unknown;
+  state(now: number, before?: number, viewer?: string): unknown;
   /** What a pause has kept from a rule since it began and nothing has made up yet, newest first: how many, and the
    * latest of them, or all of them. */
   skipped(rule: string, since: string, everything?: boolean): { count: number; events: Row[] };
@@ -24,7 +24,7 @@ export type Services = {
   stream(after: number, signal: AbortSignal, key: string): ReadableStream;
   adapt(source: string, headers: Headers, body: string): Promise<unknown[]>;
   /** Owner-only project registration: the hub writes its own rules and optional Activity list. */
-  project(action: "add" | "remove" | "list", input?: unknown): unknown;
+  project(action: "add" | "remove" | "list", input?: unknown, viewer?: string): unknown;
   /** Uploaded event files live outside the fact log, owned by the source key that sent them. */
   attachments: {
     save(source: string, name: unknown, mediaType: unknown, bytes: Buffer): unknown;
@@ -41,7 +41,13 @@ const MAX_WAIT_SECONDS = 50;
 const LINK_LIFETIME = 7 * 86400_000;
 const CARD_LINK = /^\/c\/([A-Za-z0-9_-]{1,64})$/;
 const POSITIVE_ID = /^[1-9][0-9]*$/;
-const KEY_HOLDERS: Record<string, string> = { owner: "本人", worker: "接单程序", channel: "通道", source: "来源" };
+const KEY_HOLDERS: Record<string, string> = {
+  owner: "本人",
+  worker: "接单程序",
+  channel: "通道",
+  source: "来源",
+  member: "成员",
+};
 const NO_STORE = { "cache-control": "no-store" };
 
 class TooLarge extends Error {}
@@ -111,6 +117,11 @@ function requireKey(call: Call, kind: string) {
   const holder = keyHolder(call, kind);
   if (!holder) throw new AuthError(`要${KEY_HOLDERS[kind]}自己的密钥`);
   return holder;
+}
+
+/** A member key reads the same state as the owner, but only the projects shared with that member. */
+function memberViewer(call: Call) {
+  return keyHolder(call, "member");
 }
 
 function ownerAct(call: Call, type: string, ...args: any[]) {
@@ -249,12 +260,19 @@ const CONTROL_INPUTS: Record<string, string> = {
 
 /** Pause, resume, run a rule now, or replay what its pause skipped: the owner's, kept in the log. */
 async function control(call: Call, encoded: string, action: string) {
-  const holder = requireKey(call, "owner");
+  const member = memberViewer(call);
+  const holder = member ?? requireKey(call, "owner");
   let name: string;
   try {
     name = decodeURIComponent(encoded);
   } catch {
     throw new InputError("名字不正确");
+  }
+  if (member) {
+    const rule = call.rules.rules.find((candidate) => candidate.name === name);
+    const project = rule?.project;
+    const owned = project ? call.rules.projectAccess?.[project]?.owner === member : false;
+    if (!rule || !owned) throw new AuthError(`规则「${name}」不属于你`);
   }
   const text = await readText(call.request);
   let given: unknown = {};
@@ -285,10 +303,11 @@ async function control(call: Call, encoded: string, action: string) {
 }
 
 function state(call: Call) {
-  requireKey(call, "owner");
+  const member = memberViewer(call);
+  if (!member) requireKey(call, "owner");
   const before = call.url.searchParams.get("before");
   if (before !== null && !POSITIVE_ID.test(before)) throw new InputError("编号不正确");
-  return json(call.services.state(call.now, before === null ? undefined : Number(before)));
+  return json(call.services.state(call.now, before === null ? undefined : Number(before), member ?? undefined));
 }
 
 function stream(call: Call) {
@@ -306,7 +325,7 @@ async function route(call: Call): Promise<Response> {
   const path = call.url.pathname;
   if (method === "GET" && path === "/healthz") return json({ ok: true, commit: services.commit });
   // A key's name is whatever `key new` was given; it only has to stay one path segment when encoded.
-  const key = /^\/v1\/keys\/(source|worker|channel|owner)\/([^/]+)$/.exec(path);
+  const key = /^\/v1\/keys\/(source|worker|channel|owner|member)\/([^/]+)$/.exec(path);
   if (method === "DELETE" && key) {
     requireKey(call, "owner");
     let name: string;
@@ -417,21 +436,24 @@ async function route(call: Call): Promise<Response> {
   if (method === "GET" && path === "/v1/state") return state(call);
   if (method === "GET" && path === "/v1/stream") return stream(call);
   if (method === "GET" && path === "/v1/projects") {
-    requireKey(call, "owner");
-    return json(call.services.project("list"));
+    const member = memberViewer(call);
+    if (!member) requireKey(call, "owner");
+    return json(call.services.project("list", undefined, member ?? undefined));
   }
   if (method === "POST" && path === "/v1/projects") {
-    requireKey(call, "owner");
+    const member = memberViewer(call);
+    if (!member) requireKey(call, "owner");
     const body = await readJson(request);
     // The HTTP door never chooses a file: it writes the hub's own rules and the Activity list the service is configured with.
     if (body && typeof body === "object" && "activityConfig" in body)
       throw new InputError("activityConfig 只能在命令行使用");
-    return json(call.services.project("add", body));
+    return json(call.services.project("add", body, member ?? undefined));
   }
   const project = /^\/v1\/projects\/([A-Za-z0-9._-]{1,40})$/.exec(path);
   if (method === "DELETE" && project) {
-    requireKey(call, "owner");
-    return json(call.services.project("remove", project[1]));
+    const member = memberViewer(call);
+    if (!member) requireKey(call, "owner");
+    return json(call.services.project("remove", project[1], member ?? undefined));
   }
   return json({ error: "没有这个地址" }, 404);
 }

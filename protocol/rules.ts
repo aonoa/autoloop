@@ -39,6 +39,7 @@ const isSubjects: Check = (value) =>
   isSomeWords(value) && (value as string[]).every((subject) => SUBJECT_PATTERN.test(subject));
 const MATTER_PATTERN = /^[A-Za-z0-9#._:/@-]{1,300}$/;
 const isMatter: Check = (value) => typeof value === "string" && MATTER_PATTERN.test(value);
+const isActors: Check = isWords;
 const isCron: Check = (value) => typeof value === "string" && parseCron(value) !== null;
 // One word, as a client may name a session after the first word of its first message. It leads the prompt, which goes to
 // the Agent's command line as an argument: started with a subject from outside it could be read as an option or command.
@@ -49,6 +50,7 @@ const isTitle: Check = (value) =>
 const isFolder: Check = (value) =>
   typeof value === "string" && /^(~[/\\]|\/|[a-z]:[/\\]|\\\\[^\\]+\\[^\\]+)/i.test(value);
 const FOLDER = "要是绝对目录（如 ~/code、/srv/app、C:\\code 或 \\\\服务器\\共享目录）";
+const MEMBER_ID = /^[a-z][a-z0-9-]*$/;
 
 function isKeyOf(table: object): Check {
   return (value) => typeof value === "string" && value in table;
@@ -64,6 +66,70 @@ function isZone(zone: unknown) {
     return isText(zone);
   } catch {
     return false;
+  }
+}
+
+function checkMembers(issues: string[], rules: Rules) {
+  for (const [id, member] of Object.entries(rules.members ?? {})) {
+    if (!MEMBER_ID.test(id)) issues.push(`成员「${id}」的编号${ID_WORDS}`);
+    checkFields(issues, `成员「${id}」`, member, [
+      ["name", isText, NOT_EMPTY],
+      ["worker", isId, ID_WORDS],
+      ["actors", isWords, "要是身份的列表", true],
+      ["root", isFolder, FOLDER, true],
+      ["agent", isText, NOT_EMPTY, true],
+    ]);
+    if (!isObject(member)) continue;
+    if (member.agent !== undefined && !Object.hasOwn(rules.agents, member.agent)) {
+      issues.push(`成员「${id}」的 agent 不是已登记的 Agent：${member.agent}`);
+    }
+    if (
+      member.agent !== undefined &&
+      isObject(rules.agents[member.agent]) &&
+      rules.agents[member.agent].worker !== member.worker
+    ) {
+      issues.push(`成员「${id}」的 agent 不在自己的节点 ${member.worker} 上`);
+    }
+  }
+  const projects = new Set(
+    rules.rules
+      .filter(isObject)
+      .map((rule) => rule.project as string | undefined)
+      .filter(Boolean),
+  );
+  for (const [project, access] of Object.entries(rules.projectAccess ?? {})) {
+    checkFields(issues, `项目「${project}」的 projectAccess `, access, [
+      ["owner", isText, NOT_EMPTY],
+      ["members", isWords, "要是成员编号的列表", true],
+    ]);
+    if (!isObject(access)) continue;
+    if (access.owner !== "owner" && !Object.hasOwn(rules.members ?? {}, access.owner)) {
+      issues.push(`项目「${project}」的 owner 不是 owner 或已登记成员：${access.owner}`);
+    }
+    for (const member of access.members ?? []) {
+      if (!Object.hasOwn(rules.members ?? {}, member))
+        issues.push(`项目「${project}」的 members 不是已登记成员：${member}`);
+    }
+    if (!projects.has(project)) issues.push(`projectAccess 里的项目没有对应规则：${project}`);
+  }
+  if (rules.projectAccess) {
+    for (const project of projects) {
+      if (!Object.hasOwn(rules.projectAccess, project!)) issues.push(`项目「${project}」没有在 projectAccess 里登记`);
+    }
+  }
+  for (const [worker, access] of Object.entries(rules.workerAccess ?? {})) {
+    checkFields(issues, `节点「${worker}」的 workerAccess `, access, [
+      ["owner", isText, NOT_EMPTY],
+      ["members", isWords, "要是成员编号的列表", true],
+    ]);
+    if (!isObject(access)) continue;
+    if (access.owner !== "owner" && !Object.hasOwn(rules.members ?? {}, access.owner)) {
+      issues.push(`节点「${worker}」的 owner 不是 owner 或已登记成员：${access.owner}`);
+    }
+    for (const member of access.members ?? []) {
+      if (!Object.hasOwn(rules.members ?? {}, member))
+        issues.push(`节点「${worker}」的 members 不是已登记成员：${member}`);
+    }
   }
 }
 
@@ -97,6 +163,7 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
     ["prompt", isText, NOT_EMPTY, true],
     ["title", isTitle, "要是字母或数字开头、不含空白的一个词，占位符只能用 {id}、{subject}", true],
     ["matter", isMatter, "只能写字母、数字和 # . _ : / @ -，用来标出不同来源的同一件事", true],
+    ["actors", isActors, "要是身份列表，每一项对应来源里的 actor", true],
     ["tags", isWords, "要是文字的列表", true],
     ["group", isText, NOT_EMPTY, true],
     ["project", isText, NOT_EMPTY, true],
@@ -115,6 +182,7 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
       ["source", isKeyOf(rules.sources), `不是已登记的来源：${when.source}`],
       ["types", isTypes, "要是事件类型的列表，可以用 x.* 或 *"],
       ["subjects", isSubjects, "要是 subject 的列表，可以用前缀加 *", true],
+      ["actors", isActors, "要是身份列表，每一项对应来源里的 actor", true],
     ]);
   } else if (isObject(when)) {
     if (isCron(when.cron) && nextRun(parseCron(when.cron as string)!, now, rules.timezone) === null) {
@@ -163,6 +231,9 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
     ["timezone", isZone, "不是有效的时区", true],
     ["askFirst", isWords, "要是文字的列表", true],
     ["policy", isObject, "要是一个对象", true],
+    ["members", isObject, "要是一个对象", true],
+    ["projectAccess", isObject, "要是一个对象", true],
+    ["workerAccess", isObject, "要是一个对象", true],
     ["sources", isObject, "要是一个对象"],
     ["agents", isObject, "要是一个对象"],
     ["channels", isObject, "要是一个对象", true],
@@ -176,6 +247,8 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
   rules.askFirst ??= ASK_FIRST;
   rules.channels ??= {};
   rules.elsewhere ??= [];
+  rules.members ??= {};
+  rules.workerAccess ??= {};
   if (isObject(parsed) && parsed.policy !== undefined) {
     checkFields(issues, "rules.json 的 policy ", parsed.policy, [
       ["accept", (value) => ACCEPT.includes(value as string), `只能是 ${ACCEPT.join("、")}`, true],
@@ -269,6 +342,7 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
   }
   const names = new Set<string>();
   for (const rule of rules.rules) checkRule(issues, rules, rule, names, now);
+  checkMembers(issues, rules);
   if (issues.length) throw new RulesError(issues);
   const limits = new Map<string, number | undefined>();
   for (const { group, parallel } of rules.rules) {

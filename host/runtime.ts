@@ -8,6 +8,7 @@ import { HOME, RULES_FILE } from "./home.ts";
 import { privateDirectory } from "./files.ts";
 import { ruleHistory, skippedOf, stateOf as state, viewStatements } from "./state.ts";
 import { addProject, listProjects, removeProject, validateProject } from "./projects.ts";
+import { projectsOfMember } from "../kernel/rules.ts";
 import { cardHash, digest, whose as keyHolder } from "../kernel/credentials.ts";
 import { decide } from "../kernel/decide.ts";
 import { InputError, NotFound } from "../kernel/errors.ts";
@@ -202,12 +203,12 @@ export const skipped = (rule: string, since: string, everything = false) => skip
 export const runsOfRule = (rule: string, before?: number) => snapshot(() => ruleHistory(all, rules, rule, before));
 
 /** Read in one snapshot: its seq is where the log stood for all of it, for a client to go on in /v1/stream from. */
-export function stateOf(now = Date.now(), before?: number) {
+export function stateOf(now = Date.now(), before?: number, viewer?: string) {
   return snapshot(() => {
     const latest = getView();
     return {
       seq: latest.seq,
-      ...state(now, before, query.configuration(latest), { all, view, state: latest, unrouted }),
+      ...state(now, before, query.configuration(latest), { all, view, state: latest, unrouted }, viewer),
     };
   });
 }
@@ -222,16 +223,39 @@ function snapshot<T>(read: () => T): T {
 }
 
 /** Project registration at the hub's own door: no model, no plugin, and only the owner's key reaches it. */
-export function project(action: "add" | "remove" | "list", input?: unknown) {
+export function project(action: "add" | "remove" | "list", input?: unknown, viewer?: string) {
   try {
-    if (action === "list") return listProjects(RULES_FILE);
+    const current = query.configuration(getView());
+    if (action === "list") {
+      const all = listProjects(RULES_FILE);
+      if (!viewer) return all;
+      const visible = projectsOfMember(current, viewer);
+      return all.filter((project: { project: string }) => visible.has(project.project));
+    }
     if (action === "remove") {
+      if (viewer) {
+        const access = current.projectAccess?.[String(input)];
+        if (!access || access.owner !== viewer) throw new InputError(`项目「${String(input)}」不是你的`);
+      }
       const result = removeProject(input, RULES_FILE);
       // Removing a rule is a configuration change too; make the next read and the next claim use it immediately.
       reloadRules(RULES_FILE);
       return result;
     }
     const parsed = validateProject(input);
+    if (viewer) {
+      const member = current.members?.[viewer];
+      if (!member) throw new InputError(`没有成员：${viewer}`);
+      const requested = (input as { worker?: string } | null)?.worker;
+      if (requested && requested !== member.worker) throw new InputError("成员只能在自己的节点上建项目");
+      parsed.worker = member.worker;
+      if (!parsed.agent) {
+        const agent =
+          member.agent ?? Object.entries(current.agents).find(([, agent]) => agent.worker === member.worker)?.[0];
+        if (!agent) throw new InputError(`节点 ${member.worker} 上没有可用的 Agent`);
+        parsed.agent = agent;
+      }
+    }
     const result = addProject(parsed, RULES_FILE);
     // The rules file watcher will also see this write; applying it now makes the response true as soon as it returns.
     reloadRules(RULES_FILE);
@@ -243,7 +267,7 @@ export function project(action: "add" | "remove" | "list", input?: unknown) {
   }
 }
 
-export type KeyKind = "source" | "worker" | "channel" | "owner";
+export type KeyKind = "source" | "worker" | "channel" | "owner" | "member";
 export const keepKeyHash = (kind: KeyKind, name: string, hash: string, now = Date.now()) =>
   execute("key", [kind, name, hash], now);
 

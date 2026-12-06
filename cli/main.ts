@@ -70,7 +70,7 @@ const HELP = `Agent 自动化中台
   agent-autoloop ask --task <定时任务名>
                                     定时任务问你一件事：标准输入传回执那样的 ask；你答了，它的 Agent 在 cwd 接着做
   agent-autoloop stop <第几轮>           停掉一轮
-  agent-autoloop key new <source|worker|channel|owner> <名字>
+  agent-autoloop key new <source|worker|channel|owner|member> <名字>
                                     新建一把密钥（只显示这一次）
   agent-autoloop key list                有哪些密钥
   agent-autoloop key remove <种类> <名字>  立即收回一把密钥
@@ -184,7 +184,7 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
   },
   key: {
     flags: [],
-    usage: `用法：agent-autoloop key new <source|worker|channel|owner> <名字>
+    usage: `用法：agent-autoloop key new <source|worker|channel|owner|member> <名字>
       agent-autoloop key list
       agent-autoloop key remove <种类> <名字>`,
   },
@@ -898,8 +898,8 @@ async function key(args: string[]) {
     for (const row of listKeys()) console.log(`${row.kind} ${row.name} ${row.created_at}`);
     return;
   }
-  if (action !== "new" || !["source", "worker", "channel", "owner"].includes(kind) || !name) {
-    return fail("用法：agent-autoloop key new <source|worker|channel|owner> <名字>");
+  if (action !== "new" || !["source", "worker", "channel", "owner", "member"].includes(kind) || !name) {
+    return fail("用法：agent-autoloop key new <source|worker|channel|owner|member> <名字>");
   }
   console.log(addKey(kind as "source", name));
 }

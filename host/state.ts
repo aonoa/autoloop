@@ -5,7 +5,7 @@ import { describeCron, dayStart, nextRun, parseCron } from "../kernel/cron.ts";
 import { SEEN_EVERY } from "../kernel/due.ts";
 import { iso, type Row, type View } from "../kernel/evolve.ts";
 import type { cardView } from "../kernel/query.ts";
-import { cronOf, eventRule, SCHEDULE, type Rules } from "../kernel/rules.ts";
+import { cronOf, eventRule, projectsOfMember, SCHEDULE, type Rules } from "../kernel/rules.ts";
 import { stagesOf } from "../kernel/stage.ts";
 
 /** The columns of the read-only SQL views over the projections, which the queries here read. */
@@ -85,6 +85,18 @@ type Reads = {
   state: View;
   unrouted: () => Row[];
 };
+
+/** The rules a viewer may see: the owner sees all, a member sees rules whose project it owns or was shared. */
+export function visibleRules(rules: Rules, viewer?: string) {
+  if (!viewer) return rules.rules;
+  const projects = projectsOfMember(rules, viewer);
+  return rules.rules.filter((rule) => rule.project !== undefined && projects.has(rule.project));
+}
+
+function visibleProjectNames(rules: Rules, viewer?: string) {
+  if (!viewer) return undefined;
+  return projectsOfMember(rules, viewer);
+}
 
 const sum = (counted: Row[], field: string): number => counted.reduce((total, row) => total + row[field], 0);
 
@@ -183,7 +195,13 @@ export function ruleHistory(all: Reads["all"], rules: Rules, rule: string, befor
   };
 }
 
-export function stateOf(now: number, before: number | undefined, rules: Rules, { all, view, state, unrouted }: Reads) {
+export function stateOf(
+  now: number,
+  before: number | undefined,
+  rules: Rules,
+  { all, view, state, unrouted }: Reads,
+  viewer?: string,
+) {
   const seen = new Map(
     all<Row>("SELECT kind, name, seen_at FROM seen").map((row) => [`${row.kind}:${row.name}`, row.seen_at as string]),
   );
@@ -191,18 +209,29 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
     const seenAt = seen.get(who) ?? null;
     return { seenAt, online: seenAt !== null && now - Date.parse(seenAt) <= ONLINE };
   };
-  const counts = all<Row>(COUNTS, [iso(dayStart(now, rules.timezone))]);
+  const allowed = visibleProjectNames(rules, viewer);
+  const visibleLines = visibleRules(rules, viewer);
+  const counts = all<Row>(COUNTS, [iso(dayStart(now, rules.timezone))]).filter((row) =>
+    visibleLines.some((rule) => rule.name === row.rule),
+  );
   const dispatchRows = all<Row>(
     "SELECT id, source, type, subject, summary, dispatch_state, dispatch_project, received_at FROM events WHERE dispatch_state IN ('queued', 'running', 'creating') ORDER BY +id DESC LIMIT 20",
   );
-  const openCards = all<Row>("SELECT * FROM cards WHERE state = 'open' ORDER BY id DESC");
+  const cardsOfViewer = (card: Row) => {
+    if (!allowed) return true;
+    const rule = rules.rules.find((rule) => rule.name === card.rule);
+    return rule?.project !== undefined && allowed.has(rule.project);
+  };
+  const openCards = all<Row>("SELECT * FROM cards WHERE state = 'open' ORDER BY id DESC").filter(cardsOfViewer);
   const lastDeliveries = new Map(
     all<Row>(
       "SELECT channel, card_id, tries, error, given_up FROM deliveries " +
         "WHERE (channel, card_id) IN (SELECT channel, MAX(card_id) FROM deliveries GROUP BY channel)",
     ).map((row) => [row.channel as string, row]),
   );
-  const recentCards = all<Row>("SELECT * FROM cards WHERE state <> 'open' ORDER BY id DESC LIMIT 20");
+  const recentCards = all<Row>("SELECT * FROM cards WHERE state <> 'open' ORDER BY id DESC LIMIT 20").filter(
+    cardsOfViewer,
+  );
   const timers = before
     ? []
     : all<Row>("SELECT rule, lane, key, about, at FROM timers WHERE event_id IS NULL ORDER BY at");
@@ -214,7 +243,9 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
   const active = before ? [] : all<Row>("SELECT * FROM runs WHERE state IN ('queued', 'claimed', 'unknown')");
   const hasMore = page.length > PAGE;
   const byId = new Map([...page.slice(0, PAGE), ...active].map((run) => [run.id, run]));
-  const visible = [...byId.values()].sort((a, b) => b.id - a.id);
+  const visible = [...byId.values()]
+    .filter((run) => visibleLines.some((rule) => rule.name === run.rule))
+    .sort((a, b) => b.id - a.id);
   const progress = new Map<number, Row[]>();
   if (visible.length) {
     const ids = visible.map((run) => Number(run.id));
@@ -262,7 +293,7 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
       const events = all<Row>("SELECT COUNT(*) AS n FROM events WHERE source = ?", [id])[0].n as number;
       return { id, name, events };
     }),
-    lines: rules.rules.map((rule) => ({
+    lines: visibleLines.map((rule) => ({
       id: rule.name,
       name: rule.name,
       group: rule.group,
@@ -284,13 +315,15 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
       const shown = { id: name, name, source, agent: to, cron, every: describeCron(cron), next, where };
       return { ...shown, ...(model && { model }), ...(effort && { effort }) };
     }),
-    agents: Object.entries(rules.agents).map(([id, { name, use, worker, program }]) => {
-      const totals = tally(counts.filter((row) => row.agent === id));
-      // Like a pause, one past its end is lifted at the next tick and already holds nothing.
-      const limit = all<Row>("SELECT until, reason, since FROM limits WHERE agent = ?", [id])[0];
-      const limited = limit && Date.parse(limit.until) > now ? limit : null;
-      return { id, name, use, worker, ...(program && { program }), ...presence(`worker:${worker}`), totals, limited };
-    }),
+    agents: Object.entries(rules.agents)
+      .filter(([id]) => !viewer || visibleLines.some((rule) => rule.to === id))
+      .map(([id, { name, use, worker, program }]) => {
+        const totals = tally(counts.filter((row) => row.agent === id));
+        // Like a pause, one past its end is lifted at the next tick and already holds nothing.
+        const limit = all<Row>("SELECT until, reason, since FROM limits WHERE agent = ?", [id])[0];
+        const limited = limit && Date.parse(limit.until) > now ? limit : null;
+        return { id, name, use, worker, ...(program && { program }), ...presence(`worker:${worker}`), totals, limited };
+      }),
     channels: Object.entries(rules.channels).map(([id, { name }]) => {
       // Coming back says the channel's program runs, not that a card got through: the last one it was given says that.
       const last = lastDeliveries.get(id);
@@ -309,10 +342,12 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
       progress: (progress.get(Number(run.id)) ?? []).reverse(),
     })),
     // What each open matter is waiting for, so a board can put the ones needing a person first.
-    matters: stagesOf(state, rules, now),
+    matters: stagesOf(state, rules, now).filter((matter) => visibleLines.some((rule) => rule.name === matter.rule)),
     // What a policy decided, and what it granted: read-only, for looking back at why work started or didn't. These are
     // the latest overall, like the open cards, not part of the run page: paging older runs must not hide them.
-    decisions: all<Row>("SELECT * FROM decisions ORDER BY id DESC LIMIT 50"),
+    decisions: all<Row>("SELECT * FROM decisions ORDER BY id DESC LIMIT 50").filter((row) =>
+      visibleLines.some((rule) => rule.name === row.rule),
+    ),
     dispatchDecisions: all<Row>("SELECT * FROM dispatch_decisions ORDER BY id DESC LIMIT 50"),
     dispatchCorrections: all<Row>("SELECT * FROM dispatch_corrections ORDER BY id DESC LIMIT 50"),
     dispatchPreferences: all<Row>("SELECT * FROM dispatch_preferences ORDER BY id DESC LIMIT 50"),
@@ -325,7 +360,9 @@ export function stateOf(now: number, before: number | undefined, rules: Rules, {
         receivedAt,
       }),
     ),
-    mandates: all<Row>("SELECT * FROM mandates ORDER BY granted_at DESC LIMIT 50"),
+    mandates: all<Row>("SELECT * FROM mandates ORDER BY granted_at DESC LIMIT 50").filter((row) =>
+      visibleLines.some((rule) => rule.name === row.rule),
+    ),
     hasMore,
     nextBefore: hasMore ? page[PAGE - 1].id : null,
     unrouted: unrouted(),
