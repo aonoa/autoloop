@@ -75,6 +75,7 @@ function checkMembers(issues: string[], rules: Rules) {
     if (!MEMBER_ID.test(id)) issues.push(`成员「${id}」的编号${ID_WORDS}`);
     checkFields(issues, `成员「${id}」`, member, [
       ["name", isText, NOT_EMPTY],
+      ["role", (value) => value === "admin", '只能是 "admin"', true],
       ["worker", isId, ID_WORDS],
       ["actors", isWords, "要是身份的列表", true],
       ["root", isFolder, FOLDER, true],

@@ -1,6 +1,7 @@
 // The doors: every request the hub takes, which key it asks for, and which input it becomes. Nothing is decided here.
 import { cardPage, PAGE_HEADERS, wordsPage } from "./card-page.ts";
 import { whose, type Environment } from "./credentials.ts";
+import { isAdmin } from "./rules.ts";
 import { AuthError, Conflict, InputError, NotFound } from "./errors.ts";
 import { iso, type Row, type View } from "./evolve.ts";
 import { agentsOf, cancels, cardView, configuration, eventOutcome } from "./query.ts";
@@ -124,8 +125,21 @@ function memberViewer(call: Call) {
   return keyHolder(call, "member");
 }
 
+/** An admin member acts like the owner. It is still a member key, not an event, worker or channel key. */
+function adminViewer(call: Call) {
+  const member = memberViewer(call);
+  return member && isAdmin(call.rules, member) ? member : null;
+}
+
+/** The owner's doors also accept a member with role `admin`. */
+function requireOwnerOrAdmin(call: Call) {
+  const admin = adminViewer(call);
+  if (admin) return admin;
+  return requireKey(call, "owner");
+}
+
 function ownerAct(call: Call, type: string, ...args: any[]) {
-  requireKey(call, "owner");
+  requireOwnerOrAdmin(call);
   act(call, type, ...args);
   return json({ ok: true });
 }
@@ -260,8 +274,9 @@ const CONTROL_INPUTS: Record<string, string> = {
 
 /** Pause, resume, run a rule now, or replay what its pause skipped: the owner's, kept in the log. */
 async function control(call: Call, encoded: string, action: string) {
-  const member = memberViewer(call);
-  const holder = member ?? requireKey(call, "owner");
+  const admin = adminViewer(call);
+  const member = admin ? null : memberViewer(call);
+  const holder = member ?? requireKey(call, admin ? "member" : "owner");
   let name: string;
   try {
     name = decodeURIComponent(encoded);
@@ -303,8 +318,9 @@ async function control(call: Call, encoded: string, action: string) {
 }
 
 function state(call: Call) {
-  const member = memberViewer(call);
-  if (!member) requireKey(call, "owner");
+  const admin = adminViewer(call);
+  const member = admin ? null : memberViewer(call);
+  if (!admin && !member) requireKey(call, "owner");
   const before = call.url.searchParams.get("before");
   if (before !== null && !POSITIVE_ID.test(before)) throw new InputError("编号不正确");
   return json(call.services.state(call.now, before === null ? undefined : Number(before), member ?? undefined));
@@ -327,7 +343,7 @@ async function route(call: Call): Promise<Response> {
   // A key's name is whatever `key new` was given; it only has to stay one path segment when encoded.
   const key = /^\/v1\/keys\/(source|worker|channel|owner|member)\/([^/]+)$/.exec(path);
   if (method === "DELETE" && key) {
-    requireKey(call, "owner");
+    requireOwnerOrAdmin(call);
     let name: string;
     try {
       name = decodeURIComponent(key[2]);
@@ -391,7 +407,7 @@ async function route(call: Call): Promise<Response> {
   const [, runPart, action] = /^\/v1\/runs\/([1-9][0-9]*)\/(started|progress|result|cancel|why)$/.exec(path) ?? [];
   const runId = Number(runPart);
   if (method === "GET" && action === "why") {
-    requireKey(call, "owner");
+    requireOwnerOrAdmin(call);
     return json(services.why(runId));
   }
   if (method === "POST" && action === "cancel") return ownerAct(call, "cancel", runId);
@@ -424,7 +440,7 @@ async function route(call: Call): Promise<Response> {
   const ruleControl = /^\/v1\/rules\/([^/]+)\/(pause|resume|run|replay)$/.exec(path);
   if (method === "POST" && ruleControl) return control(call, ruleControl[1], ruleControl[2]);
   if (method === "GET" && path === "/v1/runs") {
-    requireKey(call, "owner");
+    requireOwnerOrAdmin(call);
     const rule = call.url.searchParams.get("rule");
     if (!rule) throw new InputError("缺规则名");
     const before = call.url.searchParams.get("before");
@@ -436,13 +452,15 @@ async function route(call: Call): Promise<Response> {
   if (method === "GET" && path === "/v1/state") return state(call);
   if (method === "GET" && path === "/v1/stream") return stream(call);
   if (method === "GET" && path === "/v1/projects") {
-    const member = memberViewer(call);
-    if (!member) requireKey(call, "owner");
+    const admin = adminViewer(call);
+    const member = admin ? null : memberViewer(call);
+    if (!admin && !member) requireKey(call, "owner");
     return json(call.services.project("list", undefined, member ?? undefined));
   }
   if (method === "POST" && path === "/v1/projects") {
-    const member = memberViewer(call);
-    if (!member) requireKey(call, "owner");
+    const admin = adminViewer(call);
+    const member = admin ? null : memberViewer(call);
+    if (!admin && !member) requireKey(call, "owner");
     const body = await readJson(request);
     // The HTTP door never chooses a file: it writes the hub's own rules and the Activity list the service is configured with.
     if (body && typeof body === "object" && "activityConfig" in body)
@@ -451,8 +469,9 @@ async function route(call: Call): Promise<Response> {
   }
   const project = /^\/v1\/projects\/([A-Za-z0-9._-]{1,40})$/.exec(path);
   if (method === "DELETE" && project) {
-    const member = memberViewer(call);
-    if (!member) requireKey(call, "owner");
+    const admin = adminViewer(call);
+    const member = admin ? null : memberViewer(call);
+    if (!admin && !member) requireKey(call, "owner");
     return json(call.services.project("remove", project[1], member ?? undefined));
   }
   return json({ error: "没有这个地址" }, 404);

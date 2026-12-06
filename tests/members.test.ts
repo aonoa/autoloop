@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { decide } from "../kernel/decide.ts";
 import { empty, evolve, type Fact } from "../kernel/evolve.ts";
 import { parseRules } from "../protocol/rules.ts";
-import { projectsOfMember, workersOfMember } from "../kernel/rules.ts";
+import { isAdmin, projectsOfMember, workersOfMember } from "../kernel/rules.ts";
 
 const env = { secret: "members", publicUrl: "https://hub.test" };
 const base = JSON.parse(readFileSync(new URL("./rules.fixture.json", import.meta.url), "utf8"));
@@ -72,6 +72,23 @@ test("workerAccess keeps a member on its own devices", () => {
   assert.deepEqual([...workersOfMember(rules, "alice")], ["w1"]);
   assert.deepEqual([...workersOfMember(rules, "bob")], ["w2"]);
   assert.deepEqual([...projectsOfMember(rules, "bob")], ["ops"]);
+});
+
+test("an admin member sees every project and device", () => {
+  const admin = parseRules(
+    JSON.stringify({
+      ...base,
+      members: { vantablack: { name: "Vantablack", role: "admin", worker: "w1" }, alice: { name: "Alice", worker: "w2" } },
+      projectAccess: { notes: { owner: "alice" }, ops: { owner: "owner" } },
+      workerAccess: { w1: { owner: "vantablack" }, w2: { owner: "alice" } },
+      rules: base.rules.map((rule: any) => (rule.name === "意见" ? { ...rule, project: "notes" } : { ...rule, project: "ops" })),
+    }),
+    0,
+    "UTC",
+  );
+  assert.ok(isAdmin(admin, "vantablack"));
+  assert.deepEqual([...projectsOfMember(admin, "vantablack")].sort(), ["notes", "ops"]);
+  assert.deepEqual([...workersOfMember(admin, "vantablack")].sort(), ["w1", "w2"]);
 });
 
 test("a worker owned by one member is not visible to another", () => {

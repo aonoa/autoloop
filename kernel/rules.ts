@@ -129,6 +129,8 @@ type Registered = { sources: Record<string, Source>; agents: Record<string, Agen
 /** A person the owner lets into this hub. A member key can only see the projects shared with it. */
 export type Member = {
   name: string;
+  /** `admin` may act like the owner; absent means an ordinary member. */
+  role?: "admin";
   worker: string;
   /** Identities this member uses in a shared source, such as a QQ number. */
   actors?: string[];
@@ -137,6 +139,8 @@ export type Member = {
   /** The agent a project created by this member uses unless another one on the same worker is named. */
   agent?: string;
 };
+export const isAdmin = (rules: Rules, member?: string | null): boolean =>
+  !!member && (member === "owner" || rules.members?.[member]?.role === "admin");
 /** Who may see a project. `owner` names the member who owns it, or the literal owner of the hub. */
 export type ProjectAccess = { owner: string; members?: string[] };
 /** Who may place work on a worker. `owner` names the member who owns the machine, or the literal owner of the hub. */
@@ -179,6 +183,7 @@ export const actorMatches = (patterns: string[] | undefined, actor: string) =>
   !patterns?.length || patterns.includes(actor);
 /** The projects a member may see: the ones it owns and the ones shared with it. The owner sees every project. */
 export function projectsOfMember(rules: Rules, member: string): Set<string> {
+  if (rules.members?.[member]?.role === "admin") return new Set(Object.keys(rules.projectAccess ?? {}));
   const visible = new Set<string>();
   for (const [project, access] of Object.entries(rules.projectAccess ?? {})) {
     if (access.owner === member || access.members?.includes(member)) visible.add(project);
@@ -196,6 +201,7 @@ export function channelsForSource(rules: Rules, source?: string | null): string[
 }
 /** The workers a member may place work on: the ones it owns and the ones shared with it. The owner sees every worker. */
 export function workersOfMember(rules: Rules, member: string): Set<string> {
+  if (rules.members?.[member]?.role === "admin") return new Set(Object.keys(rules.workerAccess ?? {}));
   const visible = new Set<string>();
   for (const [worker, access] of Object.entries(rules.workerAccess ?? {})) {
     if (access.owner === member || access.members?.includes(member)) visible.add(worker);
