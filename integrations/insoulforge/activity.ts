@@ -797,6 +797,9 @@ export async function serve(config: Config, service: Service, log = (_line: stri
   while (!signal.aborted) {
     let socket: Awaited<ReturnType<typeof open>> | undefined;
     try {
+      // Register with the hub's real project list, not an empty one: the model reads these instructions as soon as it
+      // connects, and a later refresh must not leave it guessing until the next request.
+      await service.reload();
       socket = await open(config.activity.url, { authorization: `Bearer ${config.activity.token}` });
       await new Promise<void>((resolve) => {
         let ready = false;
@@ -867,7 +870,10 @@ export async function serve(config: Config, service: Service, log = (_line: stri
             JSON.stringify({
               type: "register",
               name,
-              description: "把 QQ 会话中的任务交给 Agent Autoloop，并查询进度、回答选择卡片。",
+              description:
+                platformOf(config) === "wechat"
+                  ? "把微信会话中的任务交给 Agent Autoloop，并查询进度、回答选择卡片。"
+                  : "把 QQ 会话中的任务交给 Agent Autoloop，并查询进度、回答选择卡片。",
               instructions: service.instructions(),
               active: true,
               status: "正在连接中台",
