@@ -64,11 +64,11 @@ Authorization: Bearer <Activity Token>
 | `allow.groups`   | 允许派任务的群号                                                                                          |
 | `allow.actor`    | 经 InSoulForge 进来的任务统一使用的可信操作者 QQ 号，必须是 `allow.private` 里的人                        |
 | `allow.senders`  | 允许派任务、回答卡片、查看进度和项目清单的真实 QQ 号；身份由 InSoulForge 注入，缺省时沿用 `allow.private` |
-| `projects`       | 项目短名、说明和对应规则；可以保留一个 `general` 通用任务 lane，拿不准时不必填项目                        |
+| `projects`       | 可选。默认从 `GET /v1/projects/for-source` 读取中台项目；这里只作兜底或显式覆盖                           |
 
 项目短名必须是 ASCII：字母、数字、`.`、`_`、`-`，因为 Autoloop 的 `subject` 只接受这些字符；中文说明放在 `description`。
 
-`projects` 是模型可显式指定的项目提示，不是必须填的字段。明确知道项目时传 `project_hint`；拿不准就省略，交给 Autoloop 的调度 Agent 判断。明确的天气、资料、新闻、查询等通用任务可以选 `general`，但不要为了凑一个项目而猜第一个代码项目：
+项目清单以中台为唯一来源：Activity 启动时和每 60 秒从 `GET /v1/projects/for-source` 读取本来源规则能到达的项目，新增项目不需要改这份文件。`projects` 可选，只在拉取失败时兜底，或用来覆盖中台的项目说明。明确知道项目时传 `project_hint`；拿不准就省略，交给 Autoloop 的调度 Agent 判断。明确的天气、资料、新闻、查询等通用任务可以选 `general`，但不要为了凑一个项目而猜第一个代码项目：
 
 ```json
 "projects": {

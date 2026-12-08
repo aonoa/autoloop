@@ -133,6 +133,16 @@ test("a member sees only owned or shared projects", () => {
   );
 });
 
+test("a source sees only its own reachable projects, without paths or agents", () => {
+  const rows = hub.projectsForSource("qq") as any[];
+  assert.deepEqual(rows.map((one) => one.project).sort(), ["alice-both", "alice-notes", "alice-sub", "ops"]);
+  assert.ok(rows.every((one) => !("cwd" in one) && !("agent" in one) && !("worker" in one)));
+  assert.deepEqual(
+    (hub.projectsForSource("wechat") as any[]).map((one) => one.project),
+    ["alice-both", "alice-sub"],
+  );
+});
+
 test("a member deletes its own project and cannot delete a shared one", () => {
   assert.deepEqual(hub.project("remove", "alice-sub", "alice"), { project: "alice-sub", rules: ["QQ 任务 alice-sub"] });
   assert.throws(() => hub.project("remove", "ops", "bob"), /不是你的/);

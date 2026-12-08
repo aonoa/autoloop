@@ -21,7 +21,8 @@ export type Config = {
   };
   hub: { url: string; sourceKey: string; ownerKey: string };
   allow: { private: string[]; groups: string[]; actor: string; senders: string[] };
-  projects: Record<string, Project>;
+  /** Optional fallback or explicit override. By default projects come from the hub's own rules. */
+  projects?: Record<string, Project>;
 };
 
 export const platformOf = (config: Config): "qq" | "wechat" => config.platform ?? "qq";
@@ -46,6 +47,8 @@ export type Hub = {
   outcome(event: number): Promise<any>;
   state(): Promise<any>;
   answer(card: number, body: Record<string, unknown>): Promise<unknown>;
+  /** The projects this source's own rules can reach; the hub is the single source of truth. */
+  projects(): Promise<Project[]>;
 };
 
 type Submit = {
@@ -63,10 +66,15 @@ const MAX_RECENT = 6;
 
 /** A single source of truth for the model-facing contract, so the tool description and validation cannot drift apart. */
 export function instructions(config: Config) {
-  const projects = Object.entries(config.projects)
+  return instructionsOf(config, config.projects ?? {});
+}
+
+/** The model-facing contract with a given catalog: the hub's projects by default, or the config's projects as fallback. */
+export function instructionsOf(config: Config, catalog: Record<string, Project>) {
+  const projects = Object.entries(catalog)
     .map(([id, project]) => `- ${id}：${project.description}`)
     .join("\n");
-  const general = Object.hasOwn(config.projects, "general")
+  const general = Object.hasOwn(catalog, "general")
     ? `
   - 明确是天气、资料、新闻、计算、普通查询这类与代码仓库无关的任务，可以选 general。
   - 明确涉及某个代码项目时才选对应项目；不确定就省略 project_hint，交给 Autoloop 的调度 Agent 判断，不要默认选列表里的第一个项目。`
@@ -144,10 +152,13 @@ export function parseConfig(raw: unknown): Config {
     return found.replace(/\/$/, "");
   };
   const projects: Record<string, Project> = {};
-  if (!value.projects || typeof value.projects !== "object" || !Object.keys(value.projects).length) {
-    throw new Error("projects 至少要有一个项目");
+  if (
+    value.projects !== undefined &&
+    (!value.projects || typeof value.projects !== "object" || Array.isArray(value.projects))
+  ) {
+    throw new Error("projects 要是一个对象");
   }
-  for (const [id, project] of Object.entries<any>(value.projects)) {
+  for (const [id, project] of Object.entries<any>(value.projects ?? {})) {
     if (!/^[A-Za-z0-9._-]{1,40}$/.test(id)) throw new Error(`项目短名不正确：${id}`);
     if (!project || typeof project.description !== "string" || typeof project.rule !== "string" || !project.rule) {
       throw new Error(`项目 ${id} 要写 description 和 rule`);
@@ -180,7 +191,7 @@ export function parseConfig(raw: unknown): Config {
       })(),
       senders: allowedSenders(value.allow),
     },
-    projects,
+    ...(Object.keys(projects).length && { projects }),
   };
 }
 
@@ -285,7 +296,7 @@ export function eventOf(
 }
 
 export function projectsOf(config: Config) {
-  return Object.entries(config.projects).map(([id, project]) => ({
+  return Object.entries(config.projects ?? {}).map(([id, project]) => ({
     project: id,
     description: project.description,
     rule: project.rule,
@@ -311,14 +322,14 @@ function laneMatch(lane: unknown, target: string, project?: string, platform: "q
 export function statusOf(state: any, config: Config, target?: string, project?: string) {
   const allowedLanes = new Set<string>();
   for (const privateId of config.allow.private)
-    for (const name of ["", ...Object.keys(config.projects)])
+    for (const name of ["", ...Object.keys(config.projects ?? {})])
       allowedLanes.add(
         name
           ? laneOf(`private:${privateId}`, name, platformOf(config))
           : replyOf(`private:${privateId}`, platformOf(config)),
       );
   for (const groupId of config.allow.groups)
-    for (const name of ["", ...Object.keys(config.projects)])
+    for (const name of ["", ...Object.keys(config.projects ?? {})])
       allowedLanes.add(
         name ? laneOf(`group:${groupId}`, name, platformOf(config)) : replyOf(`group:${groupId}`, platformOf(config)),
       );
@@ -478,12 +489,43 @@ async function downloadAttachments(config: Config, hub: Hub, context: unknown, l
 /** The request handling, separated from the socket so tests can run it without a real InSoulForge. */
 export function createService(config: Config, hub: Hub, log = (_line: string) => {}) {
   let current = config;
+  let catalog: Record<string, Project> | null = null;
+  let loaded: Promise<void> | null = null;
+  let lastCatalog = "";
+  let changed = false;
+  /** Read the hub's own project list; config projects are an explicit override, never the other way round. */
+  async function refreshProjects(): Promise<void> {
+    try {
+      const fromHub = await hub.projects();
+      const overrides = current.projects ?? {};
+      catalog = Object.fromEntries(
+        fromHub.map((one) => [
+          one.project,
+          {
+            description: one.description || overrides[one.project]?.description || "",
+            rule: one.rule || overrides[one.project]?.rule || "",
+          },
+        ]),
+      );
+      for (const [id, project] of Object.entries(overrides)) if (!(id in catalog)) catalog[id] = project;
+      log(`项目清单已从中台载入：${Object.keys(catalog ?? {}).join("、")}`);
+    } catch (error) {
+      catalog = current.projects ?? {};
+      log(`拉不到中台项目清单，暂用配置文件：${(error as Error).message}`);
+    }
+    const next = JSON.stringify(catalog);
+    changed = changed || (lastCatalog !== "" && next !== lastCatalog);
+    lastCatalog = next;
+  }
+  const projects = () => catalog ?? current.projects ?? {};
+  const ensureProjects = () => (loaded ??= refreshProjects());
   async function handle(parameters: unknown, context?: unknown) {
     if (!parameters || typeof parameters !== "object" || Array.isArray(parameters))
       return fail("parameters 必须是对象");
     const input = parameters as Record<string, any>;
     const action = input.action;
     if (!ACTION_WORDS.includes(action)) return fail("action 只能是 submit、status、answer、projects");
+    await ensureProjects();
     if (action === "projects") {
       let sender: string;
       try {
@@ -492,7 +534,10 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
         return fail(String((error as Error).message));
       }
       if (!permittedOperator(sender, current)) return fail("这个发送人没有查看项目的权限");
-      return { success: true, result: { projects: projectsOf(current) } };
+      return {
+        success: true,
+        result: { projects: Object.entries(projects()).map(([id, one]) => ({ project: id, ...one })) },
+      };
     }
     if (action === "submit") {
       let target: string;
@@ -503,7 +548,7 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
       }
       if (!targetMatchesSession(target, context)) return fail("目标会话与本轮来源会话不一致");
       const project = input.project ?? input.project_hint;
-      if (project !== undefined && (typeof project !== "string" || !current.projects[project])) {
+      if (project !== undefined && (typeof project !== "string" || !projects()[project])) {
         return fail("project_hint 不在允许的项目里");
       }
       if (typeof input.text !== "string" || !input.text.trim()) return fail("text 不能为空");
@@ -588,8 +633,7 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
       const card = Number(input.card);
       if (!Number.isInteger(card) || card < 1) return fail("card 必须是卡片编号");
       if (input.project !== undefined) {
-        if (typeof input.project !== "string" || !current.projects[input.project])
-          return fail("project 不在允许的项目里");
+        if (typeof input.project !== "string" || !projects()[input.project]) return fail("project 不在允许的项目里");
       }
       let state: any;
       try {
@@ -642,7 +686,7 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
       return fail("这个发送人没有查看进度的权限");
     }
     if (target && !targetMatchesSession(target, context)) return fail("目标会话与本轮来源会话不一致");
-    if (input.project !== undefined && (typeof input.project !== "string" || !current.projects[input.project])) {
+    if (input.project !== undefined && (typeof input.project !== "string" || !projects()[input.project])) {
       return fail("project 不在允许的项目里");
     }
     try {
@@ -653,12 +697,21 @@ export function createService(config: Config, hub: Hub, log = (_line: string) =>
   }
   return {
     handle,
-    projects: () => projectsOf(current),
+    projects: () => Object.entries(projects()).map(([id, one]) => ({ project: id, ...one })),
     /** Replace the project list and allowlist after the config file changed; an invalid config never gets here. */
     update: (next: Config) => {
       current = next;
+      loaded = null;
+      lastCatalog = "";
+      changed = false;
     },
-    instructions: () => instructions(current),
+    /** Re-read the hub list; true when it differs from what InSoulForge was last registered with. */
+    reload: async () => {
+      changed = false;
+      await refreshProjects();
+      return changed;
+    },
+    instructions: () => instructionsOf(current, projects()),
   };
 }
 
@@ -706,6 +759,14 @@ export function hubClient(config: Config): Hub {
     outcome: (event) => call(`/v1/events/${event}`, config.hub.sourceKey),
     state: () => call("/v1/state", config.hub.ownerKey),
     answer: (card, body) => call(`/v1/cards/${card}/answer`, config.hub.ownerKey, body),
+    projects: async () => {
+      const rows = await call("/v1/projects/for-source", config.hub.sourceKey);
+      return (Array.isArray(rows) ? rows : []).map((one: any) => ({
+        project: String(one.project),
+        description: String(one.description ?? ""),
+        rule: String(one.rule ?? ""),
+      }));
+    },
   };
 }
 
@@ -713,6 +774,26 @@ export function hubClient(config: Config): Hub {
 export async function serve(config: Config, service: Service, log = (_line: string) => {}, signal: AbortSignal) {
   const name = config.activity.name ?? "autoloop";
   let retry = 1_000;
+  // A project added on the hub should reach the model without a restart. A change closes the socket, and the reconnect
+  // re-registers with the new instructions; an unchanged list keeps the connection as it is.
+  let watching: NodeJS.Timeout | undefined;
+  const refresh = setInterval(() => {
+    if (watching) return;
+    watching = setImmediate(async () => {
+      try {
+        if (await service.reload()) {
+          log("中台项目清单有变化，按新清单重新注册");
+          socket?.close();
+        }
+      } catch (error) {
+        log(`刷新项目清单失败：${(error as Error).message}`);
+      } finally {
+        watching = undefined;
+      }
+    }) as unknown as NodeJS.Timeout;
+  }, 60_000);
+  refresh.unref?.();
+  signal.addEventListener("abort", () => clearInterval(refresh), { once: true });
   while (!signal.aborted) {
     let socket: Awaited<ReturnType<typeof open>> | undefined;
     try {
@@ -815,4 +896,5 @@ export async function serve(config: Config, service: Service, log = (_line: stri
     });
     retry = Math.min(retry * 2, 30_000);
   }
+  clearInterval(refresh);
 }

@@ -26,6 +26,8 @@ export type Services = {
   adapt(source: string, headers: Headers, body: string): Promise<unknown[]>;
   /** Owner-only project registration: the hub writes its own rules and optional Activity list. */
   project(action: "add" | "remove" | "list", input?: unknown, viewer?: string): unknown;
+  /** The projects this source's own rules can reach, without leaking other sources' projects or paths. */
+  projectsForSource(source: string): unknown;
   /** Uploaded event files live outside the fact log, owned by the source key that sent them. */
   attachments: {
     save(source: string, name: unknown, mediaType: unknown, bytes: Buffer): unknown;
@@ -456,6 +458,12 @@ async function route(call: Call): Promise<Response> {
     const member = admin ? null : memberViewer(call);
     if (!admin && !member) requireKey(call, "owner");
     return json(call.services.project("list", undefined, member ?? undefined));
+  }
+  // A source may read the projects its own rules can reach. It never learns projects another source owns, and this
+  // list is the only thing it may read: no paths, agents or access.
+  if (method === "GET" && path === "/v1/projects/for-source") {
+    const source = requireKey(call, "source");
+    return json(call.services.projectsForSource(source));
   }
   if (method === "POST" && path === "/v1/projects") {
     const admin = adminViewer(call);

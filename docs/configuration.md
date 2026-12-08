@@ -639,7 +639,7 @@ agent-autoloop emit demo.start --dry-run  # 预演事件路由
 - 排队中的轮次在领取时使用最新规则；
 - 已领取的轮次保留领取时的规则快照和 worker。
 
-QQ 项目还有第二份配置：InSoulForge Activity 的 `activity.json`，其中 `projects` 决定机器人能显式提示哪些项目，`allow.private` / `allow.groups` 决定允许的会话。它是可选的提示表，不是外部必须掌握的路由表：拿不准时可以省略 `project_hint`，交给调度 Agent。不要分别手改两份文件；用 `agent-autoloop project add` 一次更新规则、项目说明和 `subjects`。Activity 服务也会监听这份文件，合法修改后重连并重新注册，不需要重启；写错时保留旧配置并记录日志。详见[使用手册](usage.md#动态添加项目)。
+项目清单只由中台维护：InSoulForge Activity 启动时和每 60 秒从 `GET /v1/projects/for-source` 读取本来源规则能到达的项目，新增或删除项目后不需要改 `activity.json`。`activity.json` 里的 `projects` 只是可选兜底或显式说明覆盖；`allow.private` / `allow.groups` 仍决定允许的会话。拿不准时可以省略 `project_hint`，交给调度 Agent。Activity 服务仍会监听这份文件，合法修改后重连并重新注册，不需要重启；写错时保留旧配置并记录日志。详见[使用手册](usage.md#动态添加项目)。
 
 ## 配置模式
 

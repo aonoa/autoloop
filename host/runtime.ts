@@ -302,6 +302,25 @@ const agentsOn = (rules: { agents: Record<string, { worker: string }> }, worker:
     .filter(([, agent]) => agent.worker === worker)
     .map(([id]) => id);
 
+/** What an Activity for one source may offer: its own reachable projects, with no cwd, agent or access. */
+export function projectsForSource(source: string) {
+  const current = query.configuration(getView());
+  const seen = new Map<string, { project: string; description: string; rule: string }>();
+  for (const rule of current.rules) {
+    if (!rule.project || !("source" in rule.when || "sources" in rule.when)) continue;
+    const sources = (rule.when as { source?: string; sources?: string[] }).sources ?? [
+      (rule.when as { source?: string }).source ?? "",
+    ];
+    if (!sources.includes(source) || seen.has(rule.project)) continue;
+    seen.set(rule.project, {
+      project: rule.project,
+      description: rule.description ?? "",
+      rule: rule.name,
+    });
+  }
+  return [...seen.values()].sort((a, b) => a.project.localeCompare(b.project));
+}
+
 /** The member's bound platform accounts, old flat `actors` included. */
 function identitiesOf(
   rules: { sources: Record<string, unknown> },

@@ -130,3 +130,4 @@ test("old actors keep working without identities", () => {
   const ack = h.act("ingest", "app", { id: "old", type: "feedback.new", subject: "#1", actor: "10001" });
   assert.deepEqual(ack.routed, ["旧规则"]);
 });
+

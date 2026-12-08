@@ -100,10 +100,12 @@ test("every submit needs the injected sender; a private chat must match its targ
 test("an unauthorized member cannot enumerate projects", async () => {
   const service = createService(config, {
     submit: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   assert.deepEqual(await service.handle({ action: "projects" }), {
     success: false,
@@ -117,6 +119,31 @@ test("an unauthorized member cannot enumerate projects", async () => {
   assert.equal(allowed.success, true);
 });
 
+test("the hub's project list wins, and a project added on the hub appears without editing this config", async () => {
+  let listed = [{ project: "shop", description: "中台商城", rule: "QQ 任务" }];
+  const service = createService(config, {
+    submit: async () => ({}),
+    upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
+    outcome: async () => ({ runs: [] }),
+    state: async () => ({ cards: [], runs: [] }),
+    answer: async () => ({}),
+    projects: async () => listed,
+  });
+  const first = await service.handle({ action: "projects" }, { sender_id: "10001001" });
+  assert.equal(first.success, true);
+  assert.deepEqual(first.result.projects[0], { project: "shop", description: "中台商城", rule: "QQ 任务" });
+  assert.match(service.instructions(), /shop：中台商城/);
+
+  listed = [...listed, { project: "newshop", description: "后来加的", rule: "任务 newshop" }];
+  assert.equal(await service.reload(), true);
+  assert.match(service.instructions(), /newshop：后来加的/);
+  const made = await service.handle(
+    { action: "submit", project_hint: "newshop", text: "做一下", target_session: "private:10001001" },
+    { sender_id: "10001001" },
+  );
+  assert.equal(made.success, true, made.error);
+});
+
 test("the injected session fixes the recipient; the model cannot switch to another allowed chat", async () => {
   const seen: any[] = [];
   const service = createService(config, {
@@ -124,10 +151,12 @@ test("the injected session fixes the recipient; the model cannot switch to anoth
       seen.push(event);
       return { event: 1, duplicate: false, routed: ["QQ 任务"], paused: [] };
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   assert.deepEqual(
     await service.handle(
@@ -152,10 +181,12 @@ test("model parameters cannot forge the sender identity", async () => {
       seen.push(event);
       return { event: 1, duplicate: false, routed: ["QQ 任务"], paused: [] };
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   assert.deepEqual(
     await service.handle({
@@ -230,10 +261,12 @@ test("a submit without a project hint stays conversation-only so the dispatcher 
         dispatch: { state: "queued", run: 3 },
       };
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   const result: any = await service.handle(
     { action: "submit", text: "查一下明天天气", target_session: "private:10001001" },
@@ -254,10 +287,12 @@ test("an explicit project hint keeps the old lane shape and dispatches directly"
       seen.push(event);
       return { event: 10, duplicate: false, routed: ["QQ 任务"], paused: [] };
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [{ run: 44, state: "queued", summary: "修一下" }] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   const result: any = await service.handle(
     { action: "submit", project_hint: "shop", text: "修一下", target_session: "group:20002002" },
@@ -284,10 +319,12 @@ test("instructions tell the model where the session comes from and what it may n
 test("a general task is acknowledged as a general task, not as a code project", async () => {
   const service = createService(config, {
     submit: async () => ({ event: 3, duplicate: false, routed: ["QQ 通用任务"], paused: [] }),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [{ run: 43, state: "queued", summary: "明天上海天气" }] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   const result: any = await service.handle(
     { action: "submit", project: "general", text: "明天上海天气怎么样", target_session: "group:20002002" },
@@ -303,10 +340,12 @@ test("a general task is acknowledged as a general task, not as a code project", 
 test("status requires the same trusted operator identity as submit and answer", async () => {
   const service = createService(config, {
     submit: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   assert.deepEqual(await service.handle({ action: "status" }), {
     success: false,
@@ -372,6 +411,7 @@ test("a submit posts one event with the source key's shape and its project lane"
       seen.push(event);
       return { event: 1, duplicate: false, routed: ["QQ 任务"], paused: [] };
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [{ run: 42, state: "queued", summary: "修一下结算页" }] }),
     state: async () => ({ cards: [], runs: [] }),
@@ -408,10 +448,12 @@ test("a submit posts one event with the source key's shape and its project lane"
 test("a group member who is not on the sender allowlist cannot submit", async () => {
   const service = createService(config, {
     submit: async () => ({ routed: ["QQ 任务"] }),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   assert.deepEqual(
     await service.handle(
@@ -430,6 +472,7 @@ test("a group member who is not on the sender allowlist cannot submit", async ()
       submitted = true;
       return {};
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({
@@ -452,10 +495,12 @@ test("a group member who is not on the sender allowlist cannot submit", async ()
 test("a submit the hub accepted but no rule took still returns an honest acknowledgement", async () => {
   const service = createService(config, {
     submit: async () => ({ event: 2, duplicate: false, routed: [], paused: [] }),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   const result: any = await service.handle(
     {
@@ -476,6 +521,7 @@ test("an answer is only accepted for an open card in that conversation, and choi
   const answered: any[] = [];
   const service = createService(config, {
     submit: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => ({
@@ -528,6 +574,7 @@ test("a hub refusal becomes a normal failed response rather than an exception", 
     submit: async () => {
       throw new Error("中台返回 401：要来源自己的密钥");
     },
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
     upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
     outcome: async () => ({ runs: [] }),
     state: async () => {
@@ -609,6 +656,7 @@ test("a local close settles the Activity wait, so a lost handshake reconnects in
     { ...config, activity: { ...config.activity, url } },
     createService(config, {
       submit: async () => ({}),
+      projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
       upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
       outcome: async () => ({ runs: [] }),
       state: async () => ({ cards: [], runs: [] }),
@@ -702,6 +750,7 @@ test("serve registers, answers, and notices a closed socket", async () => {
     { ...config, activity: { ...config.activity, url } },
     {
       submit: async () => ({ routed: ["QQ 任务"] }),
+      projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
       upload: async () => ({ id: "att_test", name: "screenshot.png", mediaType: "image/png", size: 1 }),
       outcome: async () => ({ runs: [] }),
       state: async () => ({ cards: [], runs: [] }),
@@ -897,6 +946,7 @@ test("a file the main program could not download fails the submit instead of dro
     outcome: async () => ({ runs: [] }),
     state: async () => ({ cards: [], runs: [] }),
     answer: async () => ({}),
+    projects: async () => Object.entries(config.projects ?? {}).map(([id, one]) => ({ project: id, ...one })),
   });
   const result: any = await service.handle(
     { action: "submit", project: "shop", text: "看一下", target_session: "group:20002002" },

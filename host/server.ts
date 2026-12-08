@@ -145,6 +145,7 @@ export function makeHandler(commit = "dev") {
     stream: logStream,
     adapt: adaptWebhook,
     project: hub.project,
+    projectsForSource: hub.projectsForSource,
     attachments,
   });
   fire();
